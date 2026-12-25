@@ -1,0 +1,645 @@
+// Draws a document on a canvas. The screen, the saved file, the PDF's pages and the small previews all come from here, so
+// they cannot differ. `ctx.filter` is not used: Safari's engine, which the Mac app runs in, does not know it everywhere.
+
+import {
+  BACKS, corners, intersect, isLine, layout, outlineWidth, SIDES,
+  type Doc, type Fx, type Layout, type Point, type Rect, type Shape,
+} from './doc';
+import { outline, trace, type Edge, type Edges } from './paper';
+import { seedOf, sketchEllipse, sketchLine, sketchRect } from './sketch';
+
+type Ctx = CanvasRenderingContext2D;
+export const FONT = "'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, Inter, system-ui, 'Segoe UI Emoji', 'Apple Color Emoji', sans-serif";
+const LINE_HEIGHT = 1.25;
+
+export function canvas(w: number, h: number): [HTMLCanvasElement, Ctx] {
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w));
+  c.height = Math.max(1, Math.round(h));
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  return [c, ctx];
+}
+
+/** A picture in memory, with its halves: drawing a large one small straight away would be jagged and slow. */
+export class Asset {
+  readonly image: ImageBitmap | HTMLCanvasElement;
+  readonly w: number;
+  readonly h: number;
+  private halves: (HTMLCanvasElement | ImageBitmap)[];
+  constructor(image: ImageBitmap | HTMLCanvasElement) {
+    this.image = image;
+    this.w = image.width;
+    this.h = image.height;
+    this.halves = [image];
+  }
+  at(scale: number): HTMLCanvasElement | ImageBitmap {
+    let i = 0;
+    for (let s = scale; s <= 0.5 && Math.min(this.w, this.h) >> (i + 1) > 8; s *= 2) i++;
+    while (this.halves.length <= i) {
+      const last = this.halves[this.halves.length - 1], [c, ctx] = canvas(last.width / 2, last.height / 2);
+      ctx.drawImage(last, 0, 0, c.width, c.height);
+      this.halves.push(c);
+    }
+    return this.halves[i];
+  }
+  /** Draws the `from` part of the picture to the `to` place. */
+  draw(ctx: Ctx, to: Rect, scale: number, from: Rect = [0, 0, this.w, this.h]) {
+    const img = this.at((to[2] / from[2]) * scale), kx = img.width / this.w, ky = img.height / this.h;
+    ctx.drawImage(img, from[0] * kx, from[1] * ky, from[2] * kx, from[3] * ky, to[0], to[1], to[2], to[3]);
+  }
+}
+export type Assets = Map<string, Asset>;
+
+// ---- Text
+
+let measure: Ctx | null = null;
+const font = (size: number, weight: number) => `${weight} ${size}px ${FONT}`;
+
+export function textSize(t: string, size: number, weight = 700): [number, number] {
+  measure ??= canvas(1, 1)[1];
+  measure.font = font(size, weight);
+  const rows = (t || ' ').split('\n');
+  return [Math.max(size * 0.5, ...rows.map((r) => measure!.measureText(r).width)), rows.length * size * LINE_HEIGHT];
+}
+
+function drawText(ctx: Ctx, t: string, x: number, y: number, size: number, weight: number, color: string) {
+  ctx.font = font(size, weight);
+  ctx.fillStyle = color;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  t.split('\n').forEach((r, i) => ctx.fillText(r, x, y + (i + 0.5) * size * LINE_HEIGHT));
+}
+
+export const isLight = (c = '#000000', from = 165) => {
+  const n = parseInt(c.slice(1), 16);
+  return ((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 > from;
+};
+export const inkOn = (c?: string) => (isLight(c) ? '#141414' : '#ffffff');
+export const bubblePad = (size: number): [number, number] => [size * 0.85, size * 0.5];
+
+/** The box around a shape, in content pixels. */
+export function boxOf(s: Shape): Rect {
+  const size = s.size ?? 16;
+  if (s.k === 'step') return [s.x1 - size, s.y1 - size, size * 2, size * 2];
+  if (s.k === 'text') return [s.x1, s.y1, ...textSize(s.t ?? '', size)];
+  if (s.k === 'bubble') {
+    const [w, h] = textSize(s.t ?? '', size, 600), [px, py] = bubblePad(size);
+    return [s.x1, s.y1, w + 2 * px, h + 2 * py];
+  }
+  if (s.k === 'pen' && s.pts?.length) {
+    const xs = s.pts.map((p) => p[0]), ys = s.pts.map((p) => p[1]), x = Math.min(...xs), y = Math.min(...ys);
+    return [x, y, Math.max(...xs) - x, Math.max(...ys) - y];
+  }
+  if (isLine(s.k) && s.mid) {
+    const p = curve(s), xs = p.map((q) => q[0]), ys = p.map((q) => q[1]), x = Math.min(...xs), y = Math.min(...ys);
+    return [x, y, Math.max(...xs) - x, Math.max(...ys) - y];
+  }
+  return corners(s);
+}
+
+/** Points of a line that may be bent: a curve through its middle point. */
+export function curve(s: Shape): Point[] {
+  const a: Point = [s.x1, s.y1], b: Point = [s.x2, s.y2];
+  if (!s.mid) return [a, b];
+  const c: Point = [2 * s.mid[0] - (a[0] + b[0]) / 2, 2 * s.mid[1] - (a[1] + b[1]) / 2], out: Point[] = [];
+  for (let i = 0; i <= 32; i++) {
+    const t = i / 32, u = 1 - t;
+    out.push([u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]);
+  }
+  return out;
+}
+
+export function roundRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: number) {
+  const q = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.moveTo(x + q, y);
+  ctx.arcTo(x + w, y, x + w, y + h, q);
+  ctx.arcTo(x + w, y + h, x, y + h, q);
+  ctx.arcTo(x, y + h, x, y, q);
+  ctx.arcTo(x, y, x + w, y, q);
+  ctx.closePath();
+}
+
+// ---- Shapes
+
+const pathCache = new Map<string, Path2D>();
+const path = (d: string) => {
+  let p = pathCache.get(d);
+  if (!p) pathCache.set(d, (p = new Path2D(d)));
+  return p;
+};
+
+export function drawStamp(ctx: Ctx, t: string, x: number, y: number, size: number) {
+  const disc: Record<string, [string, string]> = {
+    check: ['#1FA971', 'M27 52 43 68 74 34'],
+    cross: ['#D43D2A', 'M32 32 68 68M68 32 32 68'],
+    question: ['#2563EB', 'M36 39a14 14 0 1 1 20 13c-5 3-6 5-6 10M50 75v.1'],
+  };
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 100, size / 100);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  if (disc[t]) {
+    ctx.fillStyle = disc[t][0];
+    ctx.strokeStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(50, 50, 46, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.lineWidth = 11;
+    ctx.stroke(path(disc[t][1]));
+  } else if (t === 'warning' || t === 'heart' || t === 'star') {
+    const [d, c] = ({
+      warning: ['M50 14 92 86H8z', '#F5B301'],
+      heart: ['M50 86C18 62 8 46 8 32 8 18 18 10 29 10c9 0 17 5 21 13 4-8 12-13 21-13 11 0 21 8 21 22 0 14-10 30-42 54z', '#D43D2A'],
+      star: ['M50 7 63 36 94 39 71 60 78 91 50 75 22 91 29 60 6 39 37 36z', '#F5B301'],
+    } as Record<string, [string, string]>)[t];
+    ctx.fillStyle = c;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 9;
+    ctx.stroke(path(d));
+    ctx.fill(path(d));
+    if (t === 'warning') {
+      ctx.strokeStyle = '#141414';
+      ctx.lineWidth = 8;
+      ctx.stroke(path('M50 42V60M50 74v.1'));
+    }
+  } else {
+    ctx.font = `82px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#141414';
+    ctx.fillText(t, 50, 55);
+  }
+  ctx.restore();
+}
+
+function drawArrowHead(ctx: Ctx, s: Shape, points: Point[], unit: number) {
+  const w = s.w ?? 4, [x, y] = points[points.length - 1];
+  // The direction comes from a bit further back, so that the head of a bent arrow does not jump.
+  const n = 2.5 * unit + w * 3.4, from = points.slice(0, -1).reverse().find((p) => Math.hypot(p[0] - x, p[1] - y) >= n) ?? points[0];
+  const a = Math.atan2(y - from[1], x - from[0]), at = (d: number): Point => [x - n * 1.25 * Math.cos(a + d), y - n * 1.25 * Math.sin(a + d)];
+  if (s.hand) {
+    ctx.beginPath();
+    sketchLine(ctx, [at(0.5), [x, y], at(-0.5)], seedOf(s.id) + 77, unit);
+    ctx.stroke();
+    return;
+  }
+  ctx.beginPath();
+  trace(ctx, [at(0.42), [x, y], at(-0.42), [x - n * 0.85 * Math.cos(a), y - n * 0.85 * Math.sin(a)]]);
+  ctx.fill();
+  ctx.lineWidth = w * 0.6;
+  ctx.stroke();
+}
+
+function drawShape(ctx: Ctx, s: Shape, doc: Doc) {
+  const [x, y, w, h] = boxOf(s), c = s.c ?? '#D43D2A', u = doc.unit, size = s.size ?? 16;
+  ctx.save();
+  ctx.strokeStyle = ctx.fillStyle = c;
+  ctx.lineWidth = s.w ?? 4;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  switch (s.k) {
+    case 'line':
+    case 'arrow': {
+      const p = curve(s);
+      let shaft = p;
+      if (s.k === 'arrow' && !s.hand) {
+        // The line ends inside the head, otherwise it would blunt the tip.
+        const end = p[p.length - 1], cut = 1.5 * u + (s.w ?? 4) * 2.2;
+        const kept = p.filter((q) => Math.hypot(q[0] - end[0], q[1] - end[1]) > cut), last = kept[kept.length - 1];
+        if (last) {
+          const d = Math.hypot(end[0] - last[0], end[1] - last[1]), k = (d - cut) / d;
+          shaft = [...kept, [last[0] + (end[0] - last[0]) * k, last[1] + (end[1] - last[1]) * k]];
+        }
+      }
+      ctx.beginPath();
+      if (s.hand) sketchLine(ctx, s.mid ? [p[0], p[8], p[16], p[24], p[32]] : p, seedOf(s.id), u);
+      else trace(ctx, shaft, false);
+      ctx.stroke();
+      if (s.k === 'arrow') drawArrowHead(ctx, s, p, u);
+      break;
+    }
+    case 'rect':
+      ctx.beginPath();
+      if (s.hand) sketchRect(ctx, x, y, w, h, seedOf(s.id), u);
+      else {
+        ctx.lineJoin = 'miter';
+        roundRect(ctx, x, y, w, h, 3 * u);
+      }
+      ctx.stroke();
+      break;
+    case 'ellipse':
+      ctx.beginPath();
+      if (s.hand) sketchEllipse(ctx, x, y, w, h, seedOf(s.id), u);
+      else ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    case 'pen': {
+      const p = s.pts ?? [];
+      ctx.beginPath();
+      if (p.length) ctx.moveTo(p[0][0], p[0][1]);
+      for (let i = 1; i < p.length - 1; i++) ctx.quadraticCurveTo(p[i][0], p[i][1], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2);
+      if (p.length) ctx.lineTo(p[p.length - 1][0], p[p.length - 1][1]);
+      ctx.stroke();
+      break;
+    }
+    case 'hi':
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.globalAlpha = 0.45;
+      ctx.fillRect(x, y, w, h);
+      break;
+    case 'text': {
+      // A thin edge in the opposite colour keeps the text readable on any picture.
+      ctx.font = font(size, 700);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.strokeStyle = isLight(c) ? 'rgba(20,20,20,.55)' : 'rgba(255,255,255,.85)';
+      ctx.lineWidth = size * 0.16;
+      (s.t ?? '').split('\n').forEach((r, i) => ctx.strokeText(r, x, y + (i + 0.5) * size * LINE_HEIGHT));
+      drawText(ctx, s.t ?? '', x, y, size, 700, c);
+      break;
+    }
+    case 'bubble': {
+      const [px, py] = bubblePad(size), r = size * 0.6;
+      ctx.beginPath();
+      roundRect(ctx, x, y, w, h, r);
+      ctx.fill();
+      if (s.tail) {
+        const [tx, ty] = s.tail, cx = x + w / 2, cy = y + h / 2;
+        if (tx < x || tx > x + w || ty < y || ty > y + h) {
+          const a = Math.atan2(ty - cy, tx - cx), b = Math.min(size * 0.55, Math.min(w, h) * 0.45);
+          // From the nearest point of the bubble's inside, so that a wide bubble's tail does not start far away.
+          const ox = Math.max(x + r + b, Math.min(x + w - r - b, tx)), oy = Math.max(y + h * 0.35, Math.min(y + h * 0.65, ty));
+          const sx = w > 2 * (r + b) ? ox : cx, g = Math.atan2(ty - oy, tx - sx) || a;
+          ctx.beginPath();
+          trace(ctx, [[sx - b * Math.sin(g), oy + b * Math.cos(g)], [tx, ty], [sx + b * Math.sin(g), oy - b * Math.cos(g)]]);
+          ctx.fill();
+        }
+      }
+      drawText(ctx, s.t ?? '', x + px, y + py, size, 600, inkOn(c));
+      break;
+    }
+    case 'step': {
+      ctx.beginPath();
+      ctx.arc(s.x1, s.y1, size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = isLight(c, 230) ? '#141414' : '#ffffff';
+      ctx.lineWidth = size * 0.13;
+      ctx.stroke();
+      const t = s.t ?? '';
+      ctx.font = font(size * (t.length > 2 ? 0.75 : 1), 700);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = inkOn(c);
+      ctx.fillText(t, s.x1, s.y1 + size * 0.05);
+      break;
+    }
+    case 'stamp':
+      drawStamp(ctx, s.t ?? 'check', x, y, Math.min(w, h));
+      break;
+  }
+  ctx.restore();
+}
+
+function drawSpots(ctx: Ctx, spots: Shape[], doc: Doc) {
+  if (!spots.length) return;
+  // On a sheet of its own, so that overlapping bright parts stay bright; it covers what is shown and nothing else.
+  const [x, y, w, h] = doc.rect;
+  ctx.save();
+  ctx.fillStyle = 'rgba(12,16,14,.58)';
+  ctx.beginPath();
+  ctx.rect(x - 1, y - 1, w + 2, h + 2);
+  // The clips are cut one after the other: outside of every spot.
+  ctx.clip();
+  for (const s of spots) {
+    const [a, b, c, d] = boxOf(s);
+    ctx.beginPath();
+    ctx.rect(x - 1, y - 1, w + 2, h + 2);
+    roundRect(ctx, a, b, c, d, 10 * doc.unit);
+    ctx.clip('evenodd');
+  }
+  ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+  ctx.restore();
+}
+
+// ---- Pictures with edges, corners, outline and shadow
+
+interface Piece {
+  w: number;
+  h: number;
+  edges: Edges;
+  radius: number[];
+}
+
+function drawPiece(ctx: Ctx, p: Piece, unit: number, paper: string, line: { c: string; w: number } | null, content: (ctx: Ctx) => void) {
+  const outer = outline(p.w, p.h, p.edges, p.radius, unit), torn = SIDES.some((s) => p.edges[s]?.st === 'torn');
+  if (line) {
+    ctx.save();
+    ctx.lineJoin = p.radius.some(Boolean) || SIDES.some((s) => p.edges[s] && p.edges[s]!.st !== 'straight') ? 'round' : 'miter';
+    ctx.lineWidth = line.w * 2;
+    ctx.strokeStyle = ctx.fillStyle = line.c;
+    ctx.beginPath();
+    trace(ctx, outer);
+    ctx.stroke();
+    if (paper) ctx.fill();
+    else {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  const fades = SIDES.filter((s) => p.edges[s]?.st === 'fade');
+  const body = (c: Ctx) => {
+    c.save();
+    if (p.radius.some(Boolean) || SIDES.some((s) => p.edges[s])) {
+      c.beginPath();
+      trace(c, outer);
+      if (torn) {
+        c.fillStyle = '#ffffff';
+        c.fill();
+        c.beginPath();
+        trace(c, outline(p.w, p.h, p.edges, p.radius, unit, true));
+      }
+    } else {
+      c.beginPath();
+      c.rect(0, 0, p.w, p.h);
+    }
+    c.clip();
+    if (paper) {
+      c.fillStyle = paper;
+      c.fillRect(0, 0, p.w, p.h);
+    }
+    content(c);
+    c.restore();
+  };
+  if (!fades.length) return body(ctx);
+  const m = ctx.getTransform(), [sheet, s] = canvas(ctx.canvas.width, ctx.canvas.height);
+  s.setTransform(m);
+  body(s);
+  s.globalCompositeOperation = 'destination-out';
+  for (const side of fades) {
+    const z = p.edges[side]!.z * 4;
+    const g = side === 't' ? s.createLinearGradient(0, 0, 0, z) : side === 'b' ? s.createLinearGradient(0, p.h, 0, p.h - z)
+      : side === 'l' ? s.createLinearGradient(0, 0, z, 0) : s.createLinearGradient(p.w, 0, p.w - z, 0);
+    g.addColorStop(0, 'rgba(0,0,0,1)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    s.fillStyle = g;
+    if (side === 't') s.fillRect(-1, -1, p.w + 2, z + 1);
+    if (side === 'b') s.fillRect(-1, p.h - z, p.w + 2, z + 1);
+    if (side === 'l') s.fillRect(-1, -1, z + 1, p.h + 2);
+    if (side === 'r') s.fillRect(p.w - z, -1, z + 1, p.h + 2);
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(sheet, 0, 0);
+  ctx.restore();
+}
+
+function setShadow(ctx: Ctx, fx: Fx, unit: number, scale: number) {
+  const s = fx.shadow;
+  ctx.shadowColor = s.c + Math.round(s.op * 2.55).toString(16).padStart(2, '0');
+  ctx.shadowBlur = s.blur * 2 * unit * scale;
+  ctx.shadowOffsetX = (s.dir[0] - 1) * s.dist * unit * scale;
+  ctx.shadowOffsetY = (s.dir[1] - 1) * s.dist * unit * scale;
+}
+
+function edgesOf(fx: Fx, unit: number, seed: number): Edges {
+  const e = fx.edge;
+  if (e.st === 'straight') return {};
+  return Object.fromEntries(SIDES.map((s, i) => [s, e.sides[s] ? { st: e.st, z: e.z * unit, seed: seed + i * 2, at: 0 } : null]));
+}
+
+function drawPicture(ctx: Ctx, s: Shape, assets: Assets, unit: number, scale: number) {
+  const a = assets.get(s.pic ?? ''), fx = s.fx, [x, y, w, h] = corners(s);
+  if (!a || w < 1 || h < 1) return;
+  const piece: Piece = { w, h, edges: fx ? edgesOf(fx, unit, 3) : {}, radius: Array(4).fill(fx?.round.on ? fx.round.r * unit : 0) };
+  const line = fx?.line.on && fx.edge.st !== 'fade' ? { c: fx.line.c, w: fx.line.w * unit } : null;
+  const put = (c: Ctx) => drawPiece(c, piece, unit, '', line, (q) => a.draw(q, [0, 0, w, h], scale));
+  ctx.save();
+  if (fx?.shadow.on) {
+    const reach = (fx.shadow.blur * 2 + fx.shadow.dist + (line?.w ?? 0)) * unit + 4;
+    const [sheet, c] = canvas(Math.min(16000, (w + 2 * reach) * scale), Math.min(16000, (h + 2 * reach) * scale));
+    c.scale(scale, scale);
+    c.translate(reach, reach);
+    put(c);
+    setShadow(ctx, fx, unit, scale);
+    ctx.drawImage(sheet, x - reach, y - reach, sheet.width / scale, sheet.height / scale);
+  } else {
+    ctx.translate(x, y);
+    put(ctx);
+  }
+  ctx.restore();
+}
+
+/**
+ * Blur and mosaic: the covered part is first reduced to a few pixels, and only those are drawn back, so the original is
+ * not in the saved picture.
+ */
+function drawVeil(ctx: Ctx, s: Shape, doc: Doc, assets: Assets) {
+  const r = intersect(boxOf(s), doc.rect);
+  if (!r) return;
+  const [x, y, w, h] = r, block = (s.mode === 'mosaic' ? 12 : 9) * doc.unit;
+  const nw = Math.max(1, Math.ceil(w / block)), nh = Math.max(1, Math.ceil(h / block));
+  // Not smaller than a pixel of this sheet: the average of a block is taken in two steps.
+  const k = 4, [mid, m] = canvas(nw * k, nh * k), [few, f] = canvas(nw, nh);
+  m.scale((nw * k) / w, (nh * k) / h);
+  m.translate(-x, -y);
+  drawGround(m, doc, assets, k / block);
+  f.drawImage(mid, 0, 0, nw, nh);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  if (doc.paper) {
+    ctx.fillStyle = doc.paper;
+    ctx.fillRect(x, y, w, h);
+  }
+  ctx.imageSmoothingEnabled = s.mode !== 'mosaic';
+  ctx.drawImage(few, x, y, w, h);
+  ctx.restore();
+}
+
+function clipped(ctx: Ctx, clip: Rect | null | undefined, draw: () => void) {
+  if (!clip) return draw();
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(...clip);
+  ctx.clip();
+  draw();
+  ctx.restore();
+}
+
+/** What the drawings are on: the original and the pictures put on it. */
+function drawGround(ctx: Ctx, doc: Doc, assets: Assets, scale: number) {
+  clipped(ctx, doc.keep, () => assets.get(doc.base.asset)?.draw(ctx, [0, 0, doc.base.w, doc.base.h], scale));
+  for (const s of doc.shapes) if (s.k === 'img') clipped(ctx, s.clip, () => drawPicture(ctx, s, assets, doc.unit, scale));
+}
+
+/** Coverings are above every picture but under the drawings, whatever the order they were made in. */
+export function drawOrder(doc: Doc): Shape[] {
+  const rank = (s: Shape) => (s.k === 'img' ? 0 : s.k === 'cover' ? 1 : s.k === 'hi' ? 2 : s.k === 'spot' ? 3 : 4);
+  return [...doc.shapes].sort((a, b) => rank(a) - rank(b));
+}
+
+function drawContent(ctx: Ctx, doc: Doc, assets: Assets, scale: number) {
+  drawGround(ctx, doc, assets, scale);
+  const order = drawOrder(doc).filter((s) => s.k !== 'img'), spots = order.filter((s) => s.k === 'spot');
+  for (const s of order) {
+    if (s.k === 'spot') {
+      if (s === spots[0]) drawSpots(ctx, spots, doc);
+    } else if (s.k === 'cover') {
+      // A covering is not cut by an earlier crop: it must never uncover anything.
+      if (s.mode === 'blur' || s.mode === 'mosaic') drawVeil(ctx, s, doc, assets);
+      else {
+        ctx.fillStyle = '#141414';
+        ctx.fillRect(...corners(s));
+      }
+    } else clipped(ctx, s.clip, () => drawShape(ctx, s, doc));
+  }
+}
+
+// ---- The whole
+
+function drawDevice(ctx: Ctx, doc: Doc, l: Layout) {
+  const d = l.device!, x = l.x, y = l.y, w = l.w, h = l.h;
+  if (doc.fx.device.kind === 'phone') {
+    const f = d.l, r = d.radius + f;
+    ctx.fillStyle = '#8b9096';
+    ctx.beginPath();
+    for (const [a, b] of [[0.2, 0.08], [0.33, 0.08]]) roundRect(ctx, x - f * 1.12, y + h * a, f * 0.3, h * b, f * 0.1);
+    roundRect(ctx, x + w + f * 0.82, y + h * 0.27, f * 0.3, h * 0.12, f * 0.1);
+    ctx.fill();
+    ctx.fillStyle = '#3a3e43';
+    ctx.beginPath();
+    roundRect(ctx, x - f, y - f, w + 2 * f, h + 2 * f, r);
+    ctx.fill();
+    ctx.fillStyle = '#0b0c0d';
+    ctx.beginPath();
+    roundRect(ctx, x - f * 0.82, y - f * 0.82, w + f * 1.64, h + f * 1.64, r * 0.97);
+    ctx.fill();
+    return;
+  }
+  const f = d.t, wide = w * 0.09, foot = d.b - f;
+  ctx.fillStyle = '#17191c';
+  ctx.beginPath();
+  roundRect(ctx, x - f, y - f, w + 2 * f, h + 2 * f, d.radius + f);
+  ctx.fill();
+  ctx.fillStyle = '#4a4f55';
+  ctx.beginPath();
+  ctx.arc(x + w / 2, y - f / 2, f * 0.14, 0, Math.PI * 2);
+  ctx.fill();
+  const top = y + h + f, g = ctx.createLinearGradient(0, top, 0, top + foot);
+  g.addColorStop(0, '#d9dce0');
+  g.addColorStop(0.55, '#b9bec4');
+  g.addColorStop(1, '#8d9399');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  const a = x - f - wide, b = x + w + f + wide, q = foot * 0.75;
+  ctx.moveTo(a, top - f * 0.2);
+  ctx.lineTo(b, top - f * 0.2);
+  ctx.lineTo(b, top + foot - q);
+  ctx.quadraticCurveTo(b, top + foot, b - q * 2.4, top + foot);
+  ctx.lineTo(a + q * 2.4, top + foot);
+  ctx.quadraticCurveTo(a, top + foot, a, top + foot - q);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#9aa0a6';
+  ctx.beginPath();
+  roundRect(ctx, x + w / 2 - w * 0.075, top - f * 0.2, w * 0.15, foot * 0.36, foot * 0.18);
+  ctx.fill();
+}
+
+export interface View {
+  /** Pixels of the canvas for one pixel of the original. */
+  scale: number;
+  /** Which point of the whole (in its own pixels, see `layout`) is at the canvas's top left corner. */
+  x: number;
+  y: number;
+}
+
+/** Draws the part of the picture that the canvas sees. */
+export function render(ctx: Ctx, doc: Doc, assets: Assets, view: View, l = layout(doc)) {
+  const { scale: z } = view, fx = doc.fx, u = doc.unit, W = ctx.canvas.width, H = ctx.canvas.height;
+  ctx.save();
+  ctx.imageSmoothingQuality = 'high';
+  if (fx.back.on) {
+    const stops = BACKS[fx.back.bg]?.[1] ?? ['#ffffff'], x = -view.x * z, y = -view.y * z, w = l.outW * z, h = l.outH * z;
+    if (stops.length === 1) ctx.fillStyle = stops[0];
+    else {
+      const g = ctx.createLinearGradient(x, y, x + w, y + h);
+      stops.forEach((c, i) => g.addColorStop(i / (stops.length - 1), c));
+      ctx.fillStyle = g;
+    }
+    ctx.fillRect(x, y, w, h);
+  }
+
+  // The picture with its edges and frame goes on a sheet of its own if it has a shadow, because the shadow is of the whole.
+  const reach = fx.shadow.on ? Math.min(400, Math.ceil((fx.shadow.blur * 2 + fx.shadow.dist) * u * z)) : 0;
+  let c = ctx, sheet: HTMLCanvasElement | null = null;
+  if (fx.shadow.on) {
+    [sheet, c] = canvas(W + 2 * reach, H + 2 * reach);
+    c.translate(reach, reach);
+  }
+  c.save();
+  c.scale(z, z);
+  c.translate(-view.x, -view.y);
+  if (l.device) drawDevice(c, doc, l);
+  const seen: Rect = [view.x - reach / z, view.y - reach / z, (W + 2 * reach) / z, (H + 2 * reach) / z];
+  const lw = outlineWidth(doc), R = l.device ? l.device.radius : fx.round.on ? fx.round.r * u : 0;
+  const lastRow = l.rows.length - 1, lastCol = l.cols.length - 1, E = l.device ? {} : edgesOf(fx, u, 1), C = doc.cut;
+  const pieces = l.rows.flatMap((r, i) => l.cols.map((q, j) => ({ r, q, i, j })));
+  const draw = (only: 'line' | 'body') => {
+    for (const { r, q, i, j } of pieces) {
+      const w = q.b - q.a, h = r.b - r.a, x = l.x + q.p, y = l.y + r.p;
+      if (!intersect(seen, [x - lw - 1, y - lw - 1, w + 2 * lw + 2, h + 2 * lw + 2])) continue;
+      const own = (s: 't' | 'r' | 'b' | 'l', at: number): Edge | null => (E[s] ? { ...E[s]!, at } : null);
+      const cut = (n: number, at: number, flip = false): Edge | null => (C.st === 'straight' ? null : { st: C.st, z: C.z * u, seed: 20 + n, at, flip });
+      const edges: Edges = {
+        t: i ? cut(i, q.a, true) : own('t', q.a),
+        b: i < lastRow ? cut(i + 1, q.a) : own('b', q.a),
+        l: j ? cut(30 + j, r.a, true) : own('l', r.a),
+        r: j < lastCol ? cut(31 + j, r.a) : own('r', r.a),
+      };
+      const radius = [!i && !j, !i && j === lastCol, i === lastRow && j === lastCol, i === lastRow && !j].map((on) => (on ? R : 0));
+      c.save();
+      c.translate(x, y);
+      if (only === 'line') {
+        // Every outline comes before every piece: the outline of one must not lie on the other.
+        drawPiece(c, { w, h, edges, radius }, u, doc.paper, { c: fx.line.c, w: lw }, () => {});
+      } else {
+        drawPiece(c, { w, h, edges, radius }, u, doc.paper, null, (k) => {
+          k.translate(-q.a, -r.a);
+          drawContent(k, doc, assets, z);
+        });
+      }
+      c.restore();
+    }
+  };
+  if (lw) draw('line');
+  draw('body');
+  c.restore();
+  if (sheet) {
+    setShadow(ctx, fx, u, z);
+    ctx.drawImage(sheet, -reach, -reach);
+  }
+  ctx.restore();
+}
+
+/** The whole picture as it is saved; `region` in the saved picture's pixels: only that part (the pages of a PDF). */
+export function renderSaved(doc: Doc, assets: Assets, region?: Rect, most = Infinity): HTMLCanvasElement {
+  const l = layout(doc), W = Math.max(1, Math.round(l.outW * doc.scale)), H = Math.max(1, Math.round(l.outH * doc.scale));
+  const [x, y, w, h] = region ?? [0, 0, W, H], k = Math.min(1, most / Math.max(w, h)), [c, ctx] = canvas(w * k, h * k);
+  render(ctx, doc, assets, { scale: (W / l.outW) * k, x: (x * l.outW) / W, y: (y * l.outH) / H }, l);
+  return c;
+}
+
+/** Turns or mirrors a picture, without loss. */
+export function turned(a: Asset, how: 'right' | 'left' | 'mirror'): Asset {
+  const swap = how !== 'mirror', [c, ctx] = canvas(swap ? a.h : a.w, swap ? a.w : a.h);
+  if (how === 'right') ctx.setTransform(0, 1, -1, 0, a.h, 0);
+  else if (how === 'left') ctx.setTransform(0, -1, 1, 0, 0, a.w);
+  else ctx.setTransform(-1, 0, 0, 1, a.w, 0);
+  ctx.drawImage(a.image, 0, 0);
+  return new Asset(c);
+}
