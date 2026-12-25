@@ -2801,6 +2801,7 @@ dependencies = [
  "objc2-web-kit",
  "parking_lot",
  "percent-encoding",
+ "perecix-tabs",
  "serde",
  "serde_json",
  "sys-locale",
@@ -2816,6 +2817,16 @@ dependencies = [
  "trash",
  "windows-sys 0.61.2",
  "winreg 0.55.0",
+]
+
+[[package]]
+name = "perecix-tabs"
+version = "1.0.0"
+dependencies = [
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tauri",
 ]
 
 [[package]]

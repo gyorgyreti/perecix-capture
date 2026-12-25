@@ -100,6 +100,13 @@ pub fn fonts() -> Vec<String> {
     crate::native::fonts()
 }
 
+/// Where Perecix Notes can be got from.
+#[tauri::command]
+pub fn notes_page(app: AppHandle) -> Said<()> {
+    let lang = app.state::<App>().lang().code();
+    app.opener().open_url(format!("https://perecix.hu/notes/?lang={lang}"), None::<&str>).map_err(text)
+}
+
 // ---- The Mac's permission
 
 #[tauri::command]

@@ -5,6 +5,7 @@ use std::path::Path;
 
 use capture_core::{library::write_atomic, names};
 use capture_screen::Rect;
+use perecix_tabs::window::Spot;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -47,6 +48,10 @@ pub struct Settings {
     pub quick: bool,
     pub delay: u32,
     pub pdf_notes: bool,
+    /// The notes of Perecix Notes are not in the pictures.
+    pub leave_notes: bool,
+    /// The tab at the edge of the screen.
+    pub tab: Spot,
     /// The number of the next picture.
     pub number: u32,
     pub last: Option<Last>,
@@ -66,6 +71,8 @@ impl Default for Settings {
             quick: false,
             delay: 5,
             pdf_notes: false,
+            leave_notes: true,
+            tab: Spot::default(),
             number: 1,
             last: None,
         }
@@ -117,6 +124,7 @@ impl Settings {
         self.pattern = self.pattern.chars().filter(|c| !c.is_control()).take(120).collect();
         self.delay = self.delay.clamp(1, 60);
         self.number = self.number.max(1);
+        self.tab = self.tab.sanitized();
         self
     }
 }
@@ -141,5 +149,6 @@ mod tests {
     fn an_older_file_is_read() {
         let s: Settings = serde_json::from_value(json!({ "theme": "dark" })).unwrap();
         assert_eq!((s.theme.as_str(), s.number, s.after.as_str()), ("dark", 1, "preview"));
+        assert!(s.leave_notes && s.tab.visible);
     }
 }

@@ -36,6 +36,8 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("clipboard", "A vágólapon lévő kép megnyitása", "Open the picture on the clipboard"),
     ("library", "Könyvtár", "Library"),
     ("settings", "Beállítások", "Settings"),
+    ("tab", "Fül a képernyő szélén", "Tab at the edge of the screen"),
+    ("tab_name", "Perecix Capture fül", "Perecix Capture tab"),
     ("quit", "Kilépés", "Quit"),
     ("clipboard_name", "Vágólap", "Clipboard"),
     ("e_clipboard", "Nincs kép a vágólapon.", "There is no picture on the clipboard."),

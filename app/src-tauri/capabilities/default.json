@@ -6,7 +6,8 @@
     "main",
     "overlay-*",
     "preview",
-    "countdown"
+    "countdown",
+    "tab*"
   ],
   "permissions": [
     "core:default",

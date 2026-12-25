@@ -17,6 +17,12 @@ pub fn window(_: &Window) -> Result<Picture, Trouble> {
 pub fn in_front() -> (String, String) {
     Default::default()
 }
+pub fn notes_installed() -> bool {
+    false
+}
+pub fn notes() -> Vec<u64> {
+    Vec::new()
+}
 pub fn allowed() -> bool {
     true
 }

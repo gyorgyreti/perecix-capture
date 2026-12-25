@@ -106,9 +106,20 @@ def main():
         at = {"x": 60, "y": 60, "w": W * (1 if MAC else SCALE), "h": H * (1 if MAC else SCALE)}
         (folder / "sample" / "screens.json").write_text(json.dumps({
             "monitors": [{"id": 1, "rect": at, "scale": SCALE if MAC else 1, "zoom": SCALE, "main": True}],
-            "windows": [{"id": 7, "rect": {"x": 160, "y": 140, "w": 400, "h": 300}, "app": "Sheets", "title": "Sample table"}],
+            "notes": True,
+            "windows": [{"id": 7, "rect": {"x": 160, "y": 140, "w": 400, "h": 300}, "app": "Sheets", "title": "Sample table"},
+                        {"id": 9, "rect": {"x": 700, "y": 100, "w": 200, "h": 200}, "app": "Perecix Notes", "title": "Perecix Notes"}],
         }))
         (folder / "sample" / "screen-1.png").write_bytes(png(W * SCALE, H * SCALE, pixel))
+        # A tab of another Perecix app: a file with its place, and a lock while it runs.
+        (folder / "data" / "tabs").mkdir()
+        neighbour = open(folder / "data" / "tabs" / "safe.lock", "wb+")
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(neighbour.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(neighbour, fcntl.LOCK_EX)
         saved = lambda: sorted((pictures / "Library").rglob("*.pcapture"))
         app = App(folder)
         done = []
@@ -120,7 +131,68 @@ def main():
         try:
             app.until("the overlay's page", lambda: app.js("overlay-0", "!!document.querySelector('.all')"))
             assert not app.visible("overlay-0") and not app.visible("main")
-            check("started in the tray, nothing is seen")
+            check("started in the tray, only the tab is seen")
+
+            # In the app's own units: points on a Mac, pixels on Windows.
+            app.ask(pointer=[0, 0, False])
+            k = app.js("tab", "devicePixelRatio")
+            unit = k if MAC else 1
+            where = lambda w="tab": [n / unit for n in app.ask(windows=True)[w]["at"]]
+            app.until("the tab", lambda: app.visible("tab") and app.js("tab", "!!document.querySelector('.tab.right')"))
+            wish = json.loads((folder / "data" / "tabs" / "capture.json").read_text())
+            x, y, w, h = where()
+            assert abs(w - wish["short"]) < 2 and abs(h - wish["long"]) < 2 and abs(x + w - wish["area"][0] - wish["area"][2]) < 2, (where(), wish)
+            (folder / "data" / "tabs" / "safe.json").write_text(json.dumps({**wish, "app": "safe", "rank": 0}))
+            app.until("it makes room", lambda: abs(abs(where()[1] - y) - h) < 2)
+            app.shot("tab", "tab")
+            check("the tab is beside that of another app")
+
+            x, y, w, h = where()
+            app.ask(pointer=[x + w / 2, y + h / 2, False])
+            app.until("the panel", lambda: app.visible("tab-panel") and app.js("tab-panel", "document.querySelectorAll('.list button').length === 6"))
+            px, py, pw, ph = app.until("its size", lambda: (lambda r: r if abs(r[3] / wish["short"] * 18 - 20 - app.js("tab-panel", "document.querySelector('section').offsetHeight")) < 2 else None)(where("tab-panel")))
+            assert abs(px + pw - x) < 2 and py >= wish["area"][1] - 11 * w / 18, ((px, py, pw, ph), (x, y, w, h))
+            app.shot("tab-panel", "tab-panel")
+            app.ask(pointer=[px + 40, py + 60, False])
+            time.sleep(.5)
+            assert app.visible("tab-panel")
+            app.ask(pointer=[px - 60, py, False])
+            app.until("the panel is gone", lambda: not app.visible("tab-panel"))
+            check("the panel opens under the pointer, and closes without it")
+
+            touch = lambda kind, x: f"(() => {{ const t = document.querySelector('.tab'); t.setPointerCapture = () => {{}}; t.dispatchEvent(new PointerEvent('{kind}', {{ screenX: {x}, screenY: 0, button: 0, pointerId: 1, bubbles: true }})); return 1; }})()"
+            left, top, wide, tall = wish["area"]
+            app.ask(pointer=[x + w / 2, y + h / 2, True])
+            app.js("tab", touch("pointerdown", 0)), app.js("tab", touch("pointermove", 20))
+            app.until("it is dragged", lambda: app.js("tab", "!!document.querySelector('.drag')"))
+            app.ask(pointer=[left + 5, top + tall / 2, True])
+            app.until("it is at the left edge, larger", lambda: abs(where()[0] - left) < 2 and where()[2] > w * 1.3 and app.visible("tab-strip"))
+            app.shot("tab", "tab-dragged")
+            # Over the other tab: it stays beside it.
+            app.ask(pointer=[left + wide - 5, top + (tall - h) * .25 + h * .7, True])
+            app.until("it is at the right edge", lambda: abs(where()[0] + where()[2] - left - wide) < 2)
+            app.ask(pointer=[left + wide - 5, top + (tall - h) * .25 + h * .7, False])
+            app.until("it is let go", lambda: not app.visible("tab-strip") and abs(where()[2] - w) < 2)
+            app.until("it is right under the other", lambda: abs(where()[1] - top - (tall - h) * .25 - h) < 2)
+            kept = json.loads(settings.read_text())["tab"]
+            assert kept["edge"] == "right" and kept["moved"] > 0, kept
+            app.ask(pointer=[0, 0, False])
+            check("the tab can be dragged, but not onto another one")
+
+            app.ask(start="bar")
+            app.until("the overlay", lambda: app.visible("overlay-0"))
+            begin = "window.__TAURI_INTERNALS__.invoke('capture_begin', { index: 0 }).then((b) => { window.names = b.windows.map((w) => w.name) }), 1"
+            app.js("overlay-0", begin)
+            assert app.until("the windows", lambda: app.js("overlay-0", "window.names")) == ["Sheets – Sample table"]
+            app.js("overlay-0", "window.names = null, " + press("Escape"))
+            app.until("the overlay is gone", lambda: not app.visible("overlay-0"))
+            app.js("tab-panel", click("Window"))
+            app.until("the overlay", lambda: app.visible("overlay-0"))
+            app.js("overlay-0", begin)
+            assert app.until("the windows", lambda: app.js("overlay-0", "window.names")) == ["Sheets – Sample table", "Perecix Notes – Perecix Notes"]
+            app.js("overlay-0", press("Escape"))
+            app.until("the overlay is gone", lambda: not app.visible("overlay-0"))
+            check("notes are left out, but one can be chosen; a capture starts from the panel")
 
             t = time.time()
             app.ask(start="area")
@@ -221,6 +293,9 @@ def main():
             app.until("the library again", lambda: app.js("main", click("Settings")))
             app.until("the settings", lambda: app.js("main", "!!document.querySelector('.settings')"))
             app.shot("main", "settings")
+            app.js("main", "[...document.querySelectorAll('label')].find((l) => l.textContent.includes('Tab at the edge')).querySelector('input').click(), 1")
+            app.until("the tab is hidden", lambda: not app.visible("tab"))
+            app.until("the others know", lambda: not (folder / "data" / "tabs" / "capture.json").exists())
             app.js("main", "(() => { const s = [...document.querySelectorAll('select')].find((s) => s.value === 'light'); s.value = 'dark'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()")
             app.until("the dark theme", lambda: app.js("main", "document.documentElement.dataset.theme === 'dark'"))
             assert json.loads(settings.read_text())["theme"] == "dark"
