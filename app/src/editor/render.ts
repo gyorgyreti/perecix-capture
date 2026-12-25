@@ -3,14 +3,13 @@
 
 import {
   BACKS, bendOf, corners, inside, intersect, layout, outlineWidth, ROUGH, SIDES,
-  type Doc, type End, type Fx, type Layout, type Point, type Rect, type Shape,
+  type Doc, type End, type Fx, type Layout, type Point, type Rect, type Shadow, type Shape,
 } from './doc';
 import { outline, trace, type Edge, type Edges } from './paper';
 import { seedOf, sketchEllipse, sketchLine, sketchRect, type Hand } from './sketch';
+import { boundsOf, drawLetters, FONT, inkOn, isLight, isText, lineOf, textBox } from './text';
 
 type Ctx = CanvasRenderingContext2D;
-export const FONT = "'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, Inter, system-ui, 'Segoe UI Emoji', 'Apple Color Emoji', sans-serif";
-const LINE_HEIGHT = 1.25;
 
 export function canvas(w: number, h: number): [HTMLCanvasElement, Ctx] {
   const c = document.createElement('canvas');
@@ -59,41 +58,13 @@ export class Asset {
 }
 export type Assets = Map<string, Asset>;
 
-// ---- Text
-
-let measure: Ctx | null = null;
-const font = (size: number, weight: number) => `${weight} ${size}px ${FONT}`;
-
-export function textSize(t: string, size: number, weight = 700): [number, number] {
-  measure ??= canvas(1, 1)[1];
-  measure.font = font(size, weight);
-  const rows = (t || ' ').split('\n');
-  return [Math.max(size * 0.5, ...rows.map((r) => measure!.measureText(r).width)), rows.length * size * LINE_HEIGHT];
-}
-
-function drawText(ctx: Ctx, t: string, x: number, y: number, size: number, weight: number, color: string) {
-  ctx.font = font(size, weight);
-  ctx.fillStyle = color;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  t.split('\n').forEach((r, i) => ctx.fillText(r, x, y + (i + 0.5) * size * LINE_HEIGHT));
-}
-
-export const isLight = (c = '#000000', from = 165) => {
-  const n = parseInt(c.slice(1), 16);
-  return ((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 > from;
-};
-export const inkOn = (c?: string) => (isLight(c) ? '#141414' : '#ffffff');
-export const bubblePad = (size: number): [number, number] => [size * 0.85, size * 0.5];
-
-/** The box around a shape, in content pixels. */
+/** The box around a shape, in content pixels; that of a text as if it was not turned. */
 export function boxOf(s: Shape): Rect {
   const size = s.size ?? 16;
   if (s.k === 'step') return [s.x1 - size, s.y1 - size, size * 2, size * 2];
-  if (s.k === 'text') return [s.x1, s.y1, ...textSize(s.t ?? '', size)];
-  if (s.k === 'bubble') {
-    const [w, h] = textSize(s.t ?? '', size, 600), [px, py] = bubblePad(size);
-    return [s.x1, s.y1, w + 2 * px, h + 2 * py];
+  if (isText(s.k)) {
+    const { w, h } = textBox(s);
+    return [s.x1, s.y1, w, h];
   }
   if (s.k === 'pen' && s.pts?.length) {
     const xs = s.pts.map((p) => p[0]), ys = s.pts.map((p) => p[1]), x = Math.min(...xs), y = Math.min(...ys);
@@ -118,7 +89,7 @@ export function curve(s: Shape): Point[] {
   return out;
 }
 
-export function roundRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: number) {
+export function roundRect(ctx: Ctx | Path2D, x: number, y: number, w: number, h: number, r: number) {
   const q = Math.max(0, Math.min(r, w / 2, h / 2));
   ctx.moveTo(x + q, y);
   ctx.arcTo(x + w, y, x + w, y + h, q);
@@ -233,6 +204,33 @@ function drawEnd(ctx: Ctx, end: End, points: Point[], w: number, unit: number, h
   ctx.restore();
 }
 
+/** Where a text is seen with its outline and tail. */
+function reachOf(s: Shape): Rect {
+  const [x, y, w, h] = boundsOf(s), line = lineOf(s), size = s.size ?? 16, more = size * 0.6 + (line.on ? (size * line.w) / 100 : 0), t = s.tail ?? [x, y];
+  const l = Math.min(x, t[0]) - more, o = Math.min(y, t[1]) - more;
+  return [l, o, Math.max(x + w, t[0]) + more - l, Math.max(y + h, t[1]) + more - o];
+}
+
+/** A see-through text, or one with a shadow, is drawn on a sheet of its own first: both are of the whole. */
+function drawText(ctx: Ctx, s: Shape, doc: Doc) {
+  const shade = s.shade?.on ? s.shade : null, op = s.op ?? 100;
+  if (!shade && op >= 100) return drawShape(ctx, s, doc);
+  const { a: z, e, f } = ctx.getTransform(), [x, y, w, h] = reachOf(s), far = shade ? (shade.blur * 2 + shade.dist) * doc.unit * z : 0;
+  // Only as much of it as can be seen, with its shadow.
+  const l = Math.floor(Math.max(-far, x * z + e)), t = Math.floor(Math.max(-far, y * z + f));
+  const r = Math.ceil(Math.min(ctx.canvas.width + far, (x + w) * z + e)), b = Math.ceil(Math.min(ctx.canvas.height + far, (y + h) * z + f));
+  if (r <= l || b <= t) return;
+  const [sheet, c] = canvas(r - l, b - t);
+  c.setTransform(z, 0, 0, z, e - l, f - t);
+  drawShape(c, s, doc);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = op / 100;
+  if (shade) setShadow(ctx, shade, doc.unit, z);
+  ctx.drawImage(sheet, l, t);
+  ctx.restore();
+}
+
 function drawShape(ctx: Ctx, s: Shape, doc: Doc) {
   const [x, y, w, h] = boxOf(s), c = s.c ?? '#D43D2A', u = doc.unit, size = s.size ?? 16;
   const hand: Hand | null = s.hand ? { seed: seedOf(s.id), rough: (s.rough ?? ROUGH) / 100, unit: u } : null;
@@ -283,34 +281,39 @@ function drawShape(ctx: Ctx, s: Shape, doc: Doc) {
       ctx.fillRect(x, y, w, h);
       break;
     case 'text': {
-      // A thin edge in the opposite colour keeps the text readable on any picture.
-      ctx.font = font(size, 700);
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.strokeStyle = isLight(c) ? 'rgba(20,20,20,.55)' : 'rgba(255,255,255,.85)';
-      ctx.lineWidth = size * 0.16;
-      (s.t ?? '').split('\n').forEach((r, i) => ctx.strokeText(r, x, y + (i + 0.5) * size * LINE_HEIGHT));
-      drawText(ctx, s.t ?? '', x, y, size, 700, c);
+      const line = lineOf(s);
+      ctx.translate(x, y);
+      if (s.rot) ctx.rotate((s.rot * Math.PI) / 180);
+      drawLetters(ctx, s, c, line.on ? { c: line.c || (isLight(c) ? 'rgba(20,20,20,.55)' : 'rgba(255,255,255,.85)'), w: (size * line.w) / 100 } : null);
       break;
     }
     case 'bubble': {
-      const [px, py] = bubblePad(size), r = size * 0.6;
-      ctx.beginPath();
-      roundRect(ctx, x, y, w, h, r);
-      ctx.fill();
+      const r = size * 0.6, line = lineOf(s), body = new Path2D();
+      roundRect(body, x, y, w, h, r);
       if (s.tail) {
         const [tx, ty] = s.tail, cx = x + w / 2, cy = y + h / 2;
         if (tx < x || tx > x + w || ty < y || ty > y + h) {
           const a = Math.atan2(ty - cy, tx - cx), b = Math.min(size * 0.55, Math.min(w, h) * 0.45);
           // From the nearest point of the bubble's inside, so that a wide bubble's tail does not start far away.
           const ox = Math.max(x + r + b, Math.min(x + w - r - b, tx)), oy = Math.max(y + h * 0.35, Math.min(y + h * 0.65, ty));
-          const sx = w > 2 * (r + b) ? ox : cx, g = Math.atan2(ty - oy, tx - sx) || a;
-          ctx.beginPath();
-          trace(ctx, [[sx - b * Math.sin(g), oy + b * Math.cos(g)], [tx, ty], [sx + b * Math.sin(g), oy - b * Math.cos(g)]]);
-          ctx.fill();
+          const sx = w > 2 * (r + b) ? ox : cx, g = Math.atan2(ty - oy, tx - sx) || a, tail = new Path2D();
+          // The same way round as the bubble, otherwise there would be a hole where they meet.
+          tail.moveTo(sx + b * Math.sin(g), oy - b * Math.cos(g));
+          tail.lineTo(tx, ty);
+          tail.lineTo(sx - b * Math.sin(g), oy + b * Math.cos(g));
+          tail.closePath();
+          body.addPath(tail);
         }
       }
-      drawText(ctx, s.t ?? '', x + px, y + py, size, 600, inkOn(c));
+      if (line.on) {
+        // Under the whole: where the tail joins it, it is not seen.
+        ctx.strokeStyle = line.c || inkOn(c);
+        ctx.lineWidth = (size * line.w) / 50;
+        ctx.stroke(body);
+      }
+      ctx.fill(body);
+      ctx.translate(x, y);
+      drawLetters(ctx, s, inkOn(c), null);
       break;
     }
     case 'step': {
@@ -321,7 +324,7 @@ function drawShape(ctx: Ctx, s: Shape, doc: Doc) {
       ctx.lineWidth = size * 0.13;
       ctx.stroke();
       const t = s.t ?? '';
-      ctx.font = font(size * (t.length > 2 ? 0.75 : 1), 700);
+      ctx.font = `700 ${size * (t.length > 2 ? 0.75 : 1)}px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = inkOn(c);
@@ -447,8 +450,7 @@ function drawPiece(ctx: Ctx, p: Piece, unit: number, paper: string, line: { c: s
   ctx.restore();
 }
 
-function setShadow(ctx: Ctx, fx: Fx, unit: number, scale: number) {
-  const s = fx.shadow;
+function setShadow(ctx: Ctx, s: Shadow, unit: number, scale: number) {
   ctx.shadowColor = s.c + Math.round(s.op * 2.55).toString(16).padStart(2, '0');
   ctx.shadowBlur = s.blur * 2 * unit * scale;
   ctx.shadowOffsetX = (s.dir[0] - 1) * s.dist * unit * scale;
@@ -474,7 +476,7 @@ function drawPicture(ctx: Ctx, s: Shape, assets: Assets, unit: number, scale: nu
     c.scale(scale, scale);
     c.translate(reach, reach);
     put(c);
-    setShadow(ctx, fx, unit, scale);
+    setShadow(ctx, fx.shadow, unit, scale);
     ctx.drawImage(sheet, x - reach, y - reach, sheet.width / scale, sheet.height / scale);
   } else {
     ctx.translate(x, y);
@@ -542,7 +544,7 @@ function drawGround(ctx: Ctx, doc: Doc, assets: Assets, scale: number) {
 }
 
 /** The drawings and pictures that are wholly in a part. */
-export const drawnIn = (doc: Doc, area: Rect) => doc.shapes.filter((s) => s.k !== 'spot' && s.k !== 'hole' && inside(boxOf(s), area));
+export const drawnIn = (doc: Doc, area: Rect) => doc.shapes.filter((s) => s.k !== 'spot' && s.k !== 'hole' && inside(isText(s.k) ? boundsOf(s) : boxOf(s), area));
 
 /**
  * A part of the picture as it is seen: with its coverings, and with the drawings that are wholly in it. Those are listed too,
@@ -583,7 +585,7 @@ function drawContent(ctx: Ctx, doc: Doc, assets: Assets, scale: number, part: 'a
         ctx.fillStyle = '#141414';
         ctx.fillRect(...corners(s));
       }
-    } else clipped(ctx, s.clip, () => drawShape(ctx, s, doc));
+    } else clipped(ctx, s.clip, () => (isText(s.k) ? drawText : drawShape)(ctx, s, doc));
   }
 }
 
@@ -713,7 +715,7 @@ export function render(ctx: Ctx, doc: Doc, assets: Assets, view: View, l = layou
   draw(c, doc.paper ? 'all' : 'picture');
   c.restore();
   if (sheet) {
-    if (fx.shadow.on) setShadow(ctx, fx, u, z);
+    if (fx.shadow.on) setShadow(ctx, fx.shadow, u, z);
     ctx.drawImage(sheet, -reach, -reach);
   }
   if (!doc.paper) {

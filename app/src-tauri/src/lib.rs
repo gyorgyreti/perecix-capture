@@ -12,6 +12,7 @@ mod menus;
 mod native;
 mod settings;
 mod state;
+mod tab;
 mod updater;
 mod windows;
 
@@ -95,6 +96,7 @@ pub fn run() {
             #[cfg(feature = "drive")]
             drive::start(&h);
             updater::spawn(h.clone());
+            tab::start(&h)?;
 
             let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
             #[cfg(target_os = "macos")]
@@ -116,6 +118,7 @@ pub fn run() {
             commands::sample_name,
             commands::get_autostart,
             commands::set_autostart,
+            commands::fonts,
             commands::permission,
             commands::permission_settings,
             commands::permission_repair,
@@ -133,6 +136,14 @@ pub fn run() {
             commands::open_view,
             commands::preview_item,
             commands::preview_close,
+            commands::notes_page,
+            tab::tab_look,
+            tab::tab_drag_start,
+            tab::tab_drag_end,
+            tab::tab_toggle,
+            tab::tab_close,
+            tab::tab_height,
+            tab::tab_capture,
             commands::items,
             commands::item_open,
             commands::item_asset,

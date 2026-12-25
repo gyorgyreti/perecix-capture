@@ -44,6 +44,11 @@ pub struct Capture {
     ends: Mutex<Option<Instant>>,
 }
 
+/// The screen is frozen, something is being chosen on it.
+pub fn selecting(app: &AppHandle) -> bool {
+    app.state::<App>().capture.session.lock().is_some()
+}
+
 /// Milliseconds left of the countdown.
 pub fn left(app: &AppHandle) -> u64 {
     app.state::<App>().capture.ends.lock().map_or(0, |t| t.saturating_duration_since(Instant::now()).as_millis() as u64)
@@ -172,10 +177,18 @@ fn work(app: &AppHandle, kind: &str, delay: u32, hide_main: bool, turn: u32) -> 
         std::thread::sleep(Duration::from_millis(120));
     }
 
+    let (last, leave_notes) = {
+        let s = st.settings.lock();
+        (s.last.clone(), s.leave_notes)
+    };
+    // The notes are not part of the picture either, except when a window is to be chosen: that may be a note.
+    let notes = if leave_notes && kind != "window" { capture_screen::notes() } else { vec![] };
+    let (front, mut listed) = (capture_screen::in_front(), capture_screen::windows());
+    listed.retain(|w| !notes.contains(&w.id));
     // Our own small windows are not part of the picture.
-    let hide: Vec<u32> = app.webview_windows().iter().filter(|(l, _)| *l != "main").filter_map(|(_, w)| native::number(w)).collect();
-    let (front, listed) = (capture_screen::in_front(), capture_screen::windows());
-    let last = st.settings.lock().last.clone();
+    let own = app.webview_windows().into_iter().filter(|(l, _)| l != "main").filter_map(|(_, w)| native::number(&w));
+    let hide: Vec<u32> = own.chain(notes.iter().filter_map(|n| u32::try_from(*n).ok())).collect();
+    let hidden = capture_screen::hide(notes);
     let wanted: Vec<Monitor> = match (kind, &last) {
         ("again", Some(l)) => monitors.iter().filter(|m| m.id == l.monitor).cloned().collect(),
         _ => monitors.clone(),
@@ -185,7 +198,9 @@ fn work(app: &AppHandle, kind: &str, delay: u32, hide_main: bool, turn: u32) -> 
         jobs.into_iter()
             .map(|(m, j)| Ok(Shot { monitor: m.clone(), picture: Arc::new(j.join().map_err(|_| Trouble::Failed("crashed"))??) }))
             .collect::<Result<Vec<Shot>, Trouble>>()
-    })?;
+    });
+    drop(hidden);
+    let shots = shots?;
     if !current() {
         return Ok(());
     }

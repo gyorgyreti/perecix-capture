@@ -7,6 +7,9 @@ import Countdown from './views/Countdown.svelte';
 import Main from './views/Main.svelte';
 import Overlay from './views/Overlay.svelte';
 import Preview from './views/Preview.svelte';
+import Tab from './views/Tab.svelte';
+import TabPanel from './views/TabPanel.svelte';
+import TabStrip from './views/TabStrip.svelte';
 
 const { label } = getCurrentWindow(), target = document.getElementById('app')!;
 if (label !== 'main') document.documentElement.dataset.clear = '';
@@ -14,7 +17,7 @@ if (label !== 'main') document.documentElement.dataset.clear = '';
 // Drawn first when the language and the theme are known, so that it does not flash in another language.
 startInfo().then(() => {
   if (label.startsWith('overlay-')) mount(Overlay, { target, props: { index: Number(label.slice(8)) } });
-  else mount(({ countdown: Countdown, preview: Preview } as Record<string, Component>)[label] ?? Main, { target });
+  else mount(({ countdown: Countdown, preview: Preview, tab: Tab, 'tab-panel': TabPanel, 'tab-strip': TabStrip } as Record<string, Component>)[label] ?? Main, { target });
 });
 
 addEventListener('contextmenu', (e) => {

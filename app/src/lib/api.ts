@@ -22,7 +22,11 @@ export interface AppSettings {
   quick: boolean;
   delay: number;
   pdf_notes: boolean;
+  leave_notes: boolean;
+  tab: { visible: boolean; edge: Edge; monitor: string; ratio: number; moved: number };
 }
+
+export type Edge = 'left' | 'right' | 'top' | 'bottom';
 
 export interface Info {
   version: string;
@@ -32,6 +36,8 @@ export interface Info {
   folder: string;
   settings: AppSettings;
   allowed: boolean;
+  /** Perecix Notes is on this computer. */
+  notes: boolean;
 }
 
 export interface Box { x: number; y: number; w: number; h: number }
@@ -78,6 +84,7 @@ export const api = {
   autostart: () => invoke<boolean>('get_autostart'),
   setAutostart: (on: boolean) => invoke<boolean>('set_autostart', { on }),
   allowed: () => invoke<boolean>('permission'),
+  fonts: () => invoke<string[]>('fonts'),
   permissionSettings: () => invoke<void>('permission_settings'),
   permissionRepair: () => invoke<void>('permission_repair'),
   restart: () => invoke<void>('restart'),
@@ -96,6 +103,16 @@ export const api = {
   openView: (name: View['name'], id: string | null = null) => invoke<void>('open_view', { name, id }),
   previewItem: () => invoke<AppItem>('preview_item'),
   previewClose: () => invoke<void>('preview_close'),
+
+  notesPage: () => invoke<void>('notes_page'),
+
+  tabLook: () => invoke<{ edge: Edge; dragging: boolean }>('tab_look'),
+  tabDragStart: () => invoke<void>('tab_drag_start'),
+  tabDragEnd: () => invoke<void>('tab_drag_end'),
+  tabToggle: () => invoke<void>('tab_toggle'),
+  tabClose: () => invoke<void>('tab_close'),
+  tabHeight: (h: number) => invoke<void>('tab_height', { h }),
+  tabCapture: (kind: Action) => invoke<void>('tab_capture', { kind }),
 
   items: () => invoke<AppItem[]>('items'),
   open: (id: string) => invoke<AppItem & { doc: Doc; assets: string[] }>('item_open', { id }),

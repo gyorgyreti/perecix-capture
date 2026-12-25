@@ -1,5 +1,5 @@
 //! Pictures from a folder instead of the real screen, if `PERECIX_CAPTURE_SAMPLE` names one:
-//! `screens.json` = `{ "monitors": [Monitor], "windows": [Window] }`, and `screen-<id>.png` for every monitor.
+//! `screens.json` = `{ "monitors": [Monitor], "windows": [Window], "notes": true if Perecix Notes is installed }`, and `screen-<id>.png` for every monitor.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -12,6 +12,8 @@ use crate::{Monitor, Picture, Trouble, Window};
 struct Screens {
     monitors: Vec<Monitor>,
     windows: Vec<Window>,
+    #[serde(default)]
+    notes: bool,
 }
 
 pub struct Sample {
@@ -36,6 +38,9 @@ impl Sample {
     }
     pub fn windows(&self) -> Vec<Window> {
         self.screens.windows.clone()
+    }
+    pub fn notes(&self) -> bool {
+        self.screens.notes
     }
     pub fn monitor(&self, m: &Monitor) -> Result<Picture, Trouble> {
         let bytes = std::fs::read(self.folder.join(format!("screen-{}.png", m.id))).map_err(|_| Trouble::Failed("no sample"))?;

@@ -1,21 +1,23 @@
 <script lang="ts">
-  // One effect: its row opens the settings, the switch turns it on.
+  // One effect: its row opens the settings, the switch turns it on. Without `flip` it is only a group of settings.
   import type { Snippet } from 'svelte';
   import Icon from '../lib/Icon.svelte';
-  let { name, on, flip, children }: { name: string; on: boolean; flip: (on: boolean) => void; children: Snippet } = $props();
+  let { name, on, flip, children }: { name: string; on?: boolean; flip?: (on: boolean) => void; children: Snippet } = $props();
   let open = $state(false);
 </script>
 
 <section>
   <div class="head">
     <button type="button" class="name" aria-expanded={open} onclick={() => (open = !open)}><span class="turn"><Icon name="next" size={14} /></span>{name}</button>
-    <button
-      type="button" class="switch" role="switch" aria-checked={on} aria-label={name}
-      onclick={() => {
-        flip(!on);
-        if (!on) open = true;
-      }}
-    ><span></span></button>
+    {#if flip}
+      <button
+        type="button" class="switch" role="switch" aria-checked={on} aria-label={name}
+        onclick={() => {
+          flip(!on);
+          if (!on) open = true;
+        }}
+      ><span></span></button>
+    {/if}
   </div>
   {#if open}<div class="body">{@render children()}</div>{/if}
 </section>

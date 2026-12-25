@@ -8,6 +8,7 @@ and Hungarian. The pictures stay on your computer.
 
 - `crates/capture-core`: the library of pictures, the `.pcapture` file and the names of the files (Rust, with tests)
 - `crates/capture-screen`: takes the picture of the screen or of one window, on both systems
+- `crates/perecix-tabs`: the tab at the edge of the screen; the same crate is in Perecix Notes and Perecix Safe
 - `app/src-tauri`: the app (Tauri 2): selecting on the frozen screen, hotkeys, tray icon, library, update
 - `app/src`: the interface (Svelte + TypeScript); the editor in `editor` is the same in the app and in the extension
 - `app/extension`: the Chrome extension
@@ -60,11 +61,16 @@ Others can be chosen, or turned off, in **Settings → Shortcuts**.
 
 - **While selecting** the screen is frozen. The arrow keys move the selection by a pixel, with Shift they change its size;
   Enter takes it, Esc cancels.
+- **The tab** at the edge of the screen offers the same when the mouse is over it, and opens the main window. Drag it to any
+  edge of any screen; it stays beside the tabs of the other Perecix apps. It can be hidden in the settings.
+- **The notes of Perecix Notes** are left out of the pictures. This can be turned off, and with **a window** one note can
+  still be taken.
 - **After it** a small preview appears in the corner: copy, save, edit, or drag it into another program. The settings can
   open the editor at once, or put the picture on the clipboard without anything else.
 - **In the editor** everything can be changed later too, also after saving. Drag an earlier picture from the strip at the
   bottom onto the picture: it stays where you drop it, or goes beside the picture on one of the four labels. If it hangs over
-  the edge, everything grows to hold it, and what is empty then is transparent (shown with grey squares). **Cut out** takes a band out of the middle, with a straight, torn or
+  the edge, everything grows to hold it, and what is empty then is transparent (shown with grey squares). **Text** can have any
+  font of the computer, an outline and a shadow; its box can be stretched and turned. **Cut out** takes a band out of the middle, with a straight, torn or
   wavy edge.
 - **Select** is for a part of the picture: Ctrl+C (Cmd+C) copies it, Ctrl+X or Delete takes it out, and if you drag it, it is
   cut out and moves. With Alt a copy of it moves. Ctrl+A selects everything.

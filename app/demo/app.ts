@@ -28,9 +28,10 @@ const urls = Object.fromEntries(Object.entries(png).map(([k, b]) => [k, URL.crea
 
 const lang = get('lang', 'en') as 'hu' | 'en';
 let info: Info = {
-  version: '0.1.0', platform: get('platform', 'macos') as Info['platform'], lang, taken: get('taken') ? ['window'] : [], folder: '/Users/sample/Pictures/Perecix Capture', allowed: !get('missing'),
+  version: '0.1.0', platform: get('platform', 'macos') as Info['platform'], lang, taken: get('taken') ? ['window'] : [], folder: '/Users/sample/Pictures/Perecix Capture', allowed: !get('missing'), notes: !get('no-notes'),
   settings: {
-    language: lang, theme: get('theme', 'light') as 'light', format: 'png', pattern: '{date} {time} {app}', after: 'preview', also_copy: false, quick: false, delay: 5, pdf_notes: true,
+    language: lang, theme: get('theme', 'light') as 'light', format: 'png', pattern: '{date} {time} {app}', after: 'preview', also_copy: false, quick: false, delay: 5, pdf_notes: true, leave_notes: true,
+    tab: { visible: true, edge: 'right', monitor: '', ratio: 0.25, moved: 0 },
     hotkeys: { area: 'ctrl+shift+1', window: 'ctrl+shift+2', screen: 'ctrl+shift+3', again: 'ctrl+shift+4', bar: 'ctrl+shift+5', clipboard: '' },
   },
 };
@@ -69,6 +70,7 @@ mockIPC(async (cmd, a) => {
     case 'sample_name': return args.pattern.replace('{date}', '2026-12-25').replace('{time}', '14.02').replace('{app}', 'Chrome').replace('{title}', 'Perecix').replace('{n}', '12');
     case 'hotkey_ok': return args.combo.includes('+');
     case 'permission': return info.allowed;
+    case 'tab_look': return { edge: get('edge', 'right'), dragging: !!get('drag') };
     case 'countdown_left': return 5000;
     case 'save_file': return 'Orders.png';
     case 'capture_begin':

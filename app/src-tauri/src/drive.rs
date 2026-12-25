@@ -1,5 +1,6 @@
 //! For tests only (feature `drive`): commands on the standard input, one JSON in each line, answers on the output.
-//! `{"window": "main", "js": "..."}`, `{"windows": true}`, `{"window": "main", "shot": "/path.tiff"}`, `{"start": "area"}`.
+//! `{"window": "main", "js": "..."}`, `{"windows": true}`, `{"window": "main", "shot": "/path.tiff"}`, `{"start": "area"}`,
+//! `{"pointer": [x, y, button is down]}` for the tab at the edge.
 
 use std::io::BufRead;
 
@@ -28,6 +29,11 @@ fn one(app: &AppHandle, v: &Value) -> Value {
             })
             .collect::<serde_json::Map<_, _>>()
             .into();
+    }
+    if let Some(p) = v["pointer"].as_array() {
+        let at = |i: usize| p.get(i).and_then(Value::as_f64).unwrap_or(0.0);
+        *perecix_tabs::window::POINTER.lock() = Some((at(0), at(1), p.get(2) == Some(&Value::Bool(true))));
+        return Value::Null;
     }
     if let Some(kind) = v["start"].as_str() {
         crate::capture::run(app, kind, v["delay"].as_u64().unwrap_or(0) as u32);

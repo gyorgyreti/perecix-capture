@@ -19,6 +19,8 @@
     void api.sampleName(s.pattern).then((n) => (sample = n));
   });
   onMount(() => {
+    // Notes may have been installed since the start.
+    void api.info().then(use);
     void api.autostart().then((v) => (auto = v));
     void api.updatePending().then((v) => (update = v));
     const offs = [listen<{ version: string } | null>('update', (e) => (update = e.payload)), listen<number | null>('update-progress', (e) => (percent = e.payload))];
@@ -98,6 +100,12 @@
     {@render choice('afterCapture', s.after, [['preview', t('afterPreview')], ['editor', t('afterEditor')], ['copy', t('afterCopy')]], (after) => put({ after: after as AppSettings['after'] }))}
     {@render tick('alsoCopy', s.also_copy, (also_copy) => put({ also_copy }))}
     {@render tick('quick', s.quick, (quick) => put({ quick }), 'quickHint')}
+    {#if app.info.notes}
+      {@render tick('leaveNotes', s.leave_notes, (leave_notes) => put({ leave_notes }), 'leaveNotesHint')}
+    {:else}
+      <div class="row"><span class="what off">{t('leaveNotes')}<small>{t('leaveNotesNone')} <button type="button" class="link" onclick={() => act(api.notesPage)}>{t('whatIsNotes')}</button></small></span>
+        <input type="checkbox" checked={false} disabled aria-label={t('leaveNotes')} /></div>
+    {/if}
     {@render choice('delay', String(s.delay), [...new Set([3, 5, 10, s.delay])].sort((a, b) => a - b).map((n) => [String(n), t('seconds', { n })]), (n) => put({ delay: Number(n) }))}
   </section>
 
@@ -114,6 +122,7 @@
 
   <h2>{t('behaviour')}</h2>
   <section>
+    {@render tick('edgeTab', s.tab.visible, (visible) => put({ tab: { ...s.tab, visible } }), 'edgeTabHint')}
     {@render tick('autostart', auto, (on) => act(async () => (auto = await api.setAutostart(on))))}
     {@render choice('theme', s.theme, [['system', t('system')], ['light', t('light')], ['dark', t('dark')]], (theme) => put({ theme: theme as AppSettings['theme'] }))}
     {@render choice('language', s.language, [['system', t('system')], ['hu', 'Magyar'], ['en', 'English']], (language) => put({ language: language as AppSettings['language'] }))}
@@ -175,6 +184,18 @@
     color: var(--muted);
     font-size: 12.5px;
     overflow-wrap: anywhere;
+  }
+  .off {
+    color: var(--muted);
+  }
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent-ink);
+    font-size: inherit;
+    text-decoration: underline;
+    cursor: pointer;
   }
   .buttons {
     display: flex;

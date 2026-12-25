@@ -22,6 +22,8 @@ pub struct App {
     pub taken: Mutex<Vec<String>>,
     /// What the main window opens when it is ready.
     pub start: Mutex<View>,
+    /// The program that had the keyboard before the tab's panel was opened.
+    pub before_tab: Mutex<Option<crate::native::Front>>,
     /// The picture in the small preview.
     pub preview: Mutex<Option<String>>,
     /// Parts of a document that arrived before the document itself.
@@ -46,6 +48,8 @@ pub struct Info {
     pub folder: String,
     pub settings: Settings,
     pub allowed: bool,
+    /// Perecix Notes is on this computer.
+    pub notes: bool,
 }
 
 pub fn folder(app: &AppHandle, s: &Settings) -> PathBuf {
@@ -64,6 +68,7 @@ impl App {
             capture: Capture::default(),
             taken: Mutex::default(),
             start: Mutex::new(View { name: "library", id: None }),
+            before_tab: Mutex::default(),
             preview: Mutex::default(),
             parts: Mutex::default(),
             saved: Mutex::default(),
@@ -100,8 +105,11 @@ pub fn change(app: &AppHandle, f: impl FnOnce(&mut Settings)) -> Result<(), Stri
     if before.hotkeys != now.hotkeys {
         crate::hotkeys::register(app);
     }
-    if before.hotkeys != now.hotkeys || before.language != now.language || before.delay != now.delay {
+    if before.hotkeys != now.hotkeys || before.language != now.language || before.delay != now.delay || before.tab.visible != now.tab.visible {
         crate::menus::refresh(app);
+    }
+    if before.tab != now.tab || before.language != now.language {
+        perecix_tabs::window::apply(app);
     }
     let _ = app.emit("info", info(app));
     Ok(())
@@ -119,6 +127,7 @@ pub fn info(app: &AppHandle) -> Info {
         folder: folder(app, &settings).to_string_lossy().into_owned(),
         settings,
         allowed: capture_screen::allowed(),
+        notes: capture_screen::notes_installed(),
     }
 }
 

@@ -8,6 +8,7 @@ sávot a közepéből, tépetté teheted a szélét, és szép háttérre tehete
 
 - `crates/capture-core` – a képek könyvtára, a `.pcapture` fájl és a fájlnevek (Rust, tesztekkel)
 - `crates/capture-screen` – a képernyő vagy egy ablak képe, mindkét rendszeren
+- `crates/perecix-tabs` – a képernyő szélén lévő fül; ugyanez a crate van a Perecix Notesban és a Perecix Safe-ben is
 - `app/src-tauri` – az alkalmazás (Tauri 2): kijelölés a kimerevített képen, gyorsbillentyűk, tálcaikon, könyvtár, frissítés
 - `app/src` – a felület (Svelte + TypeScript); az `editor` mappában lévő szerkesztő ugyanaz az appban és a bővítményben
 - `app/extension` – a Chrome-bővítmény
@@ -62,12 +63,17 @@ A **Beállítások → Gyorsbillentyűk** résznél mást is választhatsz, vagy
 
 - **Kijelölés közben** a képernyő ki van merevítve. A nyilak képpontonként mozgatják a kijelölést, Shifttel a méretét
   állítják; az Enter elkészíti, az Esc megszakítja.
+- **A fül** a képernyő szélén ugyanezeket kínálja, ha ráviszed az egeret, és onnan nyílik a főablak is. Bármelyik képernyő
+  bármelyik szélére húzhatod; a többi Perecix app füle mellé áll. A beállításokban elrejthető.
+- **A Perecix Notes cetlijei** kimaradnak a képekből. Ez kikapcsolható, és az **ablak** felvétellel egy cetli külön is
+  lefényképezhető.
 - **Utána** egy kis előnézet jelenik meg a sarokban: másolhatod, mentheted, szerkesztheted, vagy áthúzhatod egy másik
   programba. A beállításokban választhatod azt is, hogy rögtön a szerkesztő nyíljon meg, vagy a kép csak a vágólapra
   kerüljön.
 - **A szerkesztőben** később is minden módosítható, mentés után is. Az alsó sávból húzz egy korábbi képet a képre: ott marad,
   ahol elengeded, a négy felirat egyikén pedig a kép mellé kerül. Ha kilóg, a vászon kitágul, és ami üres marad, az átlátszó
-  (szürke kockák jelzik). A **Sáv kivétele** egy sávot vesz ki a középből, egyenes, tépett vagy hullámos széllel.
+  (szürke kockák jelzik). A **Szöveg** a gép bármelyik
+  betűtípusával írható, körvonallal, árnyékkal; a doboza átméretezhető és forgatható. A **Sáv kivétele** egy sávot vesz ki a középből, egyenes, tépett vagy hullámos széllel.
 - **A Kijelölés** a kép egy részére való: a Ctrl+C (Cmd+C) másolja, a Ctrl+X vagy a Delete kiveszi, ha pedig elhúzod,
   kivágódik, és mozog. Alttal a másolata mozog. A Ctrl+A mindent kijelöl.
 - **A nyíl** a két kék pontjával hajlítható. Mindkét vége lehet nyíl, hegyes nyíl, pont, karika vagy semmi.

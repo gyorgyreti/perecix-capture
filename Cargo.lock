@@ -401,7 +401,7 @@ dependencies = [
 
 [[package]]
 name = "capture-core"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "serde",
@@ -412,7 +412,7 @@ dependencies = [
 
 [[package]]
 name = "capture-screen"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "block2",
  "objc2",
@@ -2787,7 +2787,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "perecix-capture"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "arboard",
  "block2",
@@ -2801,6 +2801,7 @@ dependencies = [
  "objc2-web-kit",
  "parking_lot",
  "percent-encoding",
+ "perecix-tabs",
  "serde",
  "serde_json",
  "sys-locale",
@@ -2816,6 +2817,17 @@ dependencies = [
  "trash",
  "windows-sys 0.61.2",
  "winreg 0.55.0",
+]
+
+[[package]]
+name = "perecix-tabs"
+version = "1.0.0"
+dependencies = [
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tauri",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

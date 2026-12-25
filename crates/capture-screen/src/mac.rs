@@ -19,7 +19,7 @@ use objc2_core_graphics::{
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSString};
 use objc2_screen_capture_kit::{SCCaptureResolutionType, SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration, SCWindow};
 
-use crate::{Monitor, Picture, Rect, Trouble, Window};
+use crate::{Monitor, Picture, Rect, Trouble, Window, NOTES};
 
 /// Something from one of the system's threads, handed over once.
 struct Sent<T>(T);
@@ -63,15 +63,22 @@ fn key(k: &objc2_core_foundation::CFString) -> &NSString {
 /// Dock, the menu bar and the menus come.
 const DOCK: f64 = 20.0;
 
-/// Every window on the screens from the front, with its process.
-fn listed() -> Vec<(i32, Window)> {
+/// Every window on the screens from the front.
+struct Listed {
+    pid: i32,
+    /// Its layer.
+    above: f64,
+    window: Window,
+}
+
+fn all() -> Vec<Listed> {
     autoreleasepool(|_| {
         let options = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
         let Some(list) = CGWindowListCopyWindowInfo(options, 0) else { return Vec::new() };
         let list = unsafe { &*CFRetained::as_ptr(&list).as_ptr().cast::<NSArray<Info>>() };
         let (bounds, layer, alpha, name, id, owner, pid) =
             unsafe { (key(kCGWindowBounds), key(kCGWindowLayer), key(kCGWindowAlpha), key(kCGWindowName), key(kCGWindowNumber), key(kCGWindowOwnerName), key(kCGWindowOwnerPID)) };
-        let (screens, mut out) = (monitors(), Vec::new());
+        let mut out = Vec::new();
         for d in list {
             let above = number(&d, layer).unwrap_or(-1.0);
             if !(0.0..DOCK).contains(&above) || number(&d, alpha).unwrap_or(1.0) < 0.05 {
@@ -81,30 +88,46 @@ fn listed() -> Vec<(i32, Window)> {
             let b = unsafe { &*Retained::as_ptr(&b).cast::<Info>() };
             let side = |k: &str| number(b, &NSString::from_str(k)).unwrap_or(0.0);
             let r = Rect { x: side("X"), y: side("Y"), w: side("Width"), h: side("Height") };
-            if r.w < 40.0 || r.h < 40.0 {
-                continue;
-            }
-            // Over the whole screen and always above the others: something to draw on or to dim with, nobody means that.
-            if above > 0.0 && screens.iter().any(|m| r.w >= m.rect.w && r.h >= m.rect.h) {
-                continue;
-            }
-            let w = Window { id: number(&d, id).unwrap_or(0.0) as u64, rect: r, app: text(&d, owner), title: text(&d, name) };
-            out.push((number(&d, pid).unwrap_or(0.0) as i32, w));
+            let window = Window { id: number(&d, id).unwrap_or(0.0) as u64, rect: r, app: text(&d, owner), title: text(&d, name) };
+            out.push(Listed { pid: number(&d, pid).unwrap_or(0.0) as i32, above, window });
         }
         out
     })
 }
 
+/// Those that somebody can mean.
+fn listed() -> Vec<Listed> {
+    let screens = monitors();
+    let mut out = all();
+    out.retain(|l| {
+        let r = &l.window.rect;
+        // Over the whole screen and always above the others: something to draw on or to dim with.
+        let cover = l.above > 0.0 && screens.iter().any(|m| r.w >= m.rect.w && r.h >= m.rect.h);
+        r.w >= 40.0 && r.h >= 40.0 && !cover
+    });
+    out
+}
+
 pub fn windows() -> Vec<Window> {
     let own = std::process::id() as i32;
-    listed().into_iter().filter(|(pid, _)| *pid != own).map(|(_, w)| w).collect()
+    listed().into_iter().filter(|l| l.pid != own).map(|l| l.window).collect()
+}
+
+pub fn notes_installed() -> bool {
+    autoreleasepool(|_| NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&NSString::from_str("hu.perecix.notes")).is_some())
+}
+
+pub fn notes() -> Vec<u64> {
+    // Its ordinary window is never this small, is not kept above the others, and is called as the app.
+    let note = |l: &Listed| l.above > 0.0 || l.window.rect.w < 720.0 || l.window.rect.h < 480.0 || !["", NOTES].contains(&l.window.title.as_str());
+    all().into_iter().filter(|l| [NOTES, "perecix-notes"].contains(&l.window.app.as_str()) && note(l)).map(|l| l.window.id).collect()
 }
 
 pub fn in_front() -> (String, String) {
     autoreleasepool(|_| {
         let Some(app) = NSWorkspace::sharedWorkspace().frontmostApplication() else { return Default::default() };
         let pid = app.processIdentifier();
-        let title = listed().into_iter().find(|(p, _)| *p == pid).map(|(_, w)| w.title).unwrap_or_default();
+        let title = listed().into_iter().find(|l| l.pid == pid).map(|l| l.window.title).unwrap_or_default();
         (app.localizedName().map(|n| n.to_string()).unwrap_or_default(), title)
     })
 }

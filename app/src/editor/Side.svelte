@@ -7,9 +7,11 @@
   import EdgeShape from './EdgeShape.svelte';
   import Slider from './Slider.svelte';
   import Effects from './Effects.svelte';
+  import Letters from './Letters.svelte';
   import { drawStamp } from './render';
-  import { canBeHand, hasWidth, isColored, STEP_SIZES, TEXT_SIZES, WIDTHS, type Editor } from './state.svelte';
+  import { canBeHand, hasWidth, isColored, STEP_SIZES, WIDTHS, type Editor } from './state.svelte';
   import Swatches from './Swatches.svelte';
+  import { isText } from './text';
 
   let { ed, write }: { ed: Editor; write: (id: string) => void } = $props();
   const s = $derived(ed.shape), k = $derived(ed.kind), doc = $derived(ed.doc!), unit = $derived(doc.unit);
@@ -17,7 +19,7 @@
   const levels = ['thin', 'medium', 'thick'] as const;
   const near = (v: number | undefined, all: number[], i: number) => (v === undefined ? i : all.findIndex((a) => Math.abs(a * unit - v) < 0.5 * unit));
   const widthAt = $derived(near(s?.w, WIDTHS, ed.width));
-  const sizeAt = $derived(near(s?.size, k === 'step' ? STEP_SIZES : TEXT_SIZES, ed.size));
+  const sizeAt = $derived(near(s?.k === 'step' ? s.size : undefined, STEP_SIZES, ed.size));
   const hand = $derived(s ? !!s.hand : ed.hand);
   const ends = $derived((s?.k === 'arrow' && s.ends) || ed.ends), oval = $derived(s?.k === 'spot' ? !!s.oval : ed.oval);
   let room = $state(120), sides = $state({ t: false, r: true, b: false, l: false });
@@ -109,18 +111,19 @@
   {/if}
   {#if hasHoles(doc)}<button type="button" class="btn" onclick={() => ed.fillHoles()}>{t('fillHoles')}</button>{/if}
 {/if}
-{#if k === 'text' || k === 'bubble' || k === 'step'}
+{#if isText(k)}<Letters {ed} />{/if}
+{#if k === 'step'}
   <div>
-    <h3 class="label">{t(k === 'step' ? 'itemSize' : 'textSize')}</h3>
+    <h3 class="label">{t('itemSize')}</h3>
     <div class="row">
-      {#each [12, 16, 21] as px, i (px)}<button type="button" class="choice" aria-pressed={sizeAt === i} onclick={() => ed.setSize(i)} style="font-size: {px}px; font-weight: 700">{k === 'step' ? '1' : 'A'}</button>{/each}
+      {#each [12, 16, 21] as px, i (px)}<button type="button" class="choice" aria-pressed={sizeAt === i} onclick={() => ed.setSize(i)} style="font-size: {px}px; font-weight: 700">1</button>{/each}
     </div>
   </div>
 {/if}
 {#if s && k === 'step'}
   <label><span class="label">{t('words')}</span><input class="input wide" maxlength="4" value={s.t} oninput={(e) => ed.update(s.id, { t: e.currentTarget.value }, 'text')} /></label>
 {/if}
-{#if s && (k === 'text' || k === 'bubble') && !ed.writing}<button type="button" class="btn" onclick={() => write(s.id)}><Icon name="edit" />{t('edit')}</button>{/if}
+{#if s && isText(k) && !ed.writing}<button type="button" class="btn" onclick={() => write(s.id)}><Icon name="edit" />{t('edit')}</button>{/if}
 {#if k === 'stamp'}
   <div class="stamps">
     {#each STAMPS as v (v)}<button type="button" class="choice" aria-label={v} aria-pressed={(s?.t ?? ed.stamp) === v} onclick={() => ed.setStamp(v)}><canvas {@attach stampIcon(v)} aria-hidden="true"></canvas></button>{/each}

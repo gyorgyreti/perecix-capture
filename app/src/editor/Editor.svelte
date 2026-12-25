@@ -74,8 +74,9 @@
     if (k === ' ' && !(e.target as HTMLElement).closest('button')) {
       e.preventDefault();
       panKey = true;
-    } else if (k === 'escape') ed.sel || ed.area ? (ed.sel = ed.area = null) : ed.pick('cursor');
-    else if ((k === 'delete' || k === 'backspace') && (ed.shape || ed.area)) {
+    } else if (k === 'escape' && ed.writing) ed.stopWriting();
+    else if (k === 'escape') ed.sel || ed.area ? (ed.sel = ed.area = null) : ed.pick('cursor');
+    else if ((k === 'delete' || k === 'backspace') && (ed.shape || ed.area) && !ed.writing) {
       e.preventDefault();
       ed.area ? ed.erase() : ed.remove();
     } else if (k === 'enter' && ed.shape && ['text', 'bubble'].includes(ed.shape.k) && !(e.target as HTMLElement).closest('button')) {
@@ -86,6 +87,15 @@
       const n = (e.shiftKey ? 10 : 1) * ed.doc.unit, d = { arrowleft: [-n, 0], arrowright: [n, 0], arrowup: [0, -n], arrowdown: [0, n] }[k];
       if (d) ed.reshape(ed.shape.id, (s) => moveShape(s, d[0], d[1]), 'nudge');
     }
+  }
+
+  /** Something was set in the side panel while a text is written: the writing goes on, unless another field is being used. */
+  function settled() {
+    if (!ed.setting) return;
+    setTimeout(() => {
+      ed.setting = false;
+      if (ed.writing && !document.activeElement?.matches('input:not([type=range]), textarea')) stage?.goOn();
+    });
   }
 
   async function paste(e: ClipboardEvent) {
@@ -135,6 +145,7 @@
 
 <svelte:window
   onkeydown={keydown} onkeyup={(e) => e.key === ' ' && (panKey = false)} onpaste={paste}
+  onpointerup={settled} onpointercancel={settled}
   onpointerdown={(e) => menu && !menuBox?.contains(e.target as Node) && (menu = false)}
 />
 
@@ -179,7 +190,8 @@
       </main>
       <Strip {ed} onmove={(item, x, y) => place(x, y, host.thumb(item), item)} ondrop={dropItem} choose={() => files?.click()} />
     </div>
-    <Roll><aside aria-label={t('toolSettings')}>
+    <Roll><aside aria-label={t('toolSettings')} onpointerdown={() => (ed.setting = !!ed.writing)}
+      onfocusout={(e) => ed.setting || !ed.writing || (e.relatedTarget as Element | null)?.closest('aside, .stage textarea') || ed.stopWriting()}>
       {#if ed.doc}<Side {ed} write={(s) => stage?.write(s)} />{/if}
     </aside></Roll>
   </div>

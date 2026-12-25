@@ -165,7 +165,7 @@ pub fn windows() -> Vec<Window> {
     sample::get().map_or_else(system::windows, |s| s.windows())
 }
 
-/// The picture of a whole screen. `hide`: our own windows that must not be on it (the Mac's window numbers).
+/// The picture of a whole screen. `hide`: the windows that must not be on it (the Mac's window numbers).
 pub fn monitor(m: &Monitor, hide: &[u32]) -> Result<Picture, Trouble> {
     match sample::get() {
         Some(s) => s.monitor(m),
@@ -186,6 +186,39 @@ pub fn in_front() -> (String, String) {
     match sample::get() {
         Some(s) => s.windows().first().map(|w| (w.app.clone(), w.title.clone())).unwrap_or_default(),
         None => system::in_front(),
+    }
+}
+
+/// The app whose notes can be left out of the pictures.
+const NOTES: &str = "Perecix Notes";
+
+/// Whether Perecix Notes is on this computer.
+pub fn notes_installed() -> bool {
+    sample::get().map_or_else(system::notes_installed, |s| s.notes())
+}
+
+/// What Perecix Notes keeps on the screen besides its ordinary window: the notes, and its tab at the edge.
+pub fn notes() -> Vec<u64> {
+    match sample::get() {
+        Some(s) => s.windows().iter().filter(|w| w.app == NOTES).map(|w| w.id).collect(),
+        None => system::notes(),
+    }
+}
+
+/// Windows of other programs that are not seen while this is kept. On a Mac nothing has to be done: `monitor` leaves
+/// them out, although they stay on the screen.
+pub struct Hidden(#[allow(dead_code)] Vec<u64>);
+
+pub fn hide(windows: Vec<u64>) -> Hidden {
+    #[cfg(windows)]
+    win::set_shown(&windows, false);
+    Hidden(windows)
+}
+
+#[cfg(windows)]
+impl Drop for Hidden {
+    fn drop(&mut self) {
+        win::set_shown(&self.0, true);
     }
 }
 

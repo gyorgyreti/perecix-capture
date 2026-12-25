@@ -4,23 +4,26 @@
 use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
-use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
+use windows_sys::Win32::Graphics::Dwm::{DwmFlush, DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayMonitors, GetDC, GetMonitorInfoW, ReleaseDC, SelectObject,
     BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, HDC, HMONITOR, MONITORINFO, SRCCOPY,
 };
 use windows_sys::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows_sys::Win32::Storage::Xps::PrintWindow;
+use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_ANY};
 use windows_sys::Win32::System::Threading::{GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-    MONITORINFOF_PRIMARY, PW_RENDERFULLCONTENT,
+    EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    SetWindowPos, GWL_STYLE, MONITORINFOF_PRIMARY, PW_RENDERFULLCONTENT, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, WS_CAPTION,
 };
 
-use crate::{Monitor, Picture, Rect, Trouble, Window};
+use crate::{Monitor, Picture, Rect, Trouble, Window, NOTES};
 
 fn rect(r: &RECT) -> Rect {
     Rect { x: r.left.into(), y: r.top.into(), w: (r.right - r.left).into(), h: (r.bottom - r.top).into() }
@@ -111,15 +114,21 @@ fn described(path: &[u16]) -> Option<String> {
     }
 }
 
-pub fn windows() -> Vec<Window> {
+/// Every top window, from the front.
+fn all() -> Vec<HWND> {
     unsafe extern "system" fn each(h: HWND, out: LPARAM) -> i32 {
         (*(out as *mut Vec<HWND>)).push(h);
         1
     }
     let mut all: Vec<HWND> = Vec::new();
     unsafe { EnumWindows(Some(each), &mut all as *mut _ as LPARAM) };
+    all
+}
+
+pub fn windows() -> Vec<Window> {
     let own = unsafe { GetCurrentProcessId() };
-    all.into_iter()
+    all()
+        .into_iter()
         .filter(|&h| unsafe { IsWindowVisible(h) != 0 && IsIconic(h) == 0 } && process(h) != own)
         .filter(|&h| {
             // A window of another virtual desktop, or of a sleeping store app, is there but not shown.
@@ -134,6 +143,40 @@ pub fn windows() -> Vec<Window> {
             (r.w >= 40.0 && r.h >= 40.0 && !t.is_empty()).then(|| Window { id: h as usize as u64, rect: r, app: app(h), title: t })
         })
         .collect()
+}
+
+pub fn notes_installed() -> bool {
+    let key = wide(&format!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{NOTES}"));
+    let there = |root| unsafe { RegGetValueW(root, key.as_ptr(), wide("UninstallString").as_ptr(), RRF_RT_ANY, null_mut(), null_mut(), null_mut()) } == 0;
+    there(HKEY_CURRENT_USER) || there(HKEY_LOCAL_MACHINE)
+}
+
+pub fn notes() -> Vec<u64> {
+    // Only its ordinary window has a title bar.
+    let bare = |h: HWND| unsafe { GetWindowLongPtrW(h, GWL_STYLE) } as u32 & WS_CAPTION != WS_CAPTION;
+    all().into_iter().filter(|&h| unsafe { IsWindowVisible(h) } != 0 && bare(h) && [NOTES, "perecix-notes"].contains(&app(h).as_str())).map(|h| h as usize as u64).collect()
+}
+
+/// Hides windows of another program, or shows them again where they were. Hidden ones are waited for, but not long: the
+/// other program may be busy.
+pub fn set_shown(windows: &[u64], on: bool) {
+    if windows.is_empty() {
+        return;
+    }
+    let how = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | if on { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
+    for &w in windows {
+        unsafe { SetWindowPos(w as usize as HWND, null_mut(), 0, 0, 0, 0, how) };
+    }
+    if !on {
+        let end = Instant::now() + Duration::from_millis(400);
+        while Instant::now() < end && windows.iter().any(|&w| unsafe { IsWindowVisible(w as usize as HWND) } != 0) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // The screen is put together again twice: then they are surely not on it.
+        for _ in 0..2 {
+            unsafe { DwmFlush() };
+        }
+    }
 }
 
 pub fn in_front() -> (String, String) {

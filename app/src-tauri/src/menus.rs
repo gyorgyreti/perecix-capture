@@ -1,7 +1,7 @@
 //! The tray icon with its menu.
 
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuBuilder, SubmenuBuilder};
+use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, SubmenuBuilder};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Wry};
 
@@ -44,6 +44,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .text("clipboard", with_key("clipboard"))
         .text("library", tr("library"))
         .text("settings", tr("settings"))
+        .item(&CheckMenuItemBuilder::with_id("tab", tr("tab")).checked(s.tab.visible).build(app)?)
         .separator()
         .text("quit", tr("quit"))
         .build()
@@ -70,6 +71,9 @@ pub fn on_event(app: &AppHandle, event: &str) {
         "quit" => app.exit(0),
         "library" => windows::open_main(app, "library", None),
         "settings" => windows::open_main(app, "settings", None),
+        "tab" => {
+            let _ = crate::state::change(app, |s| s.tab.visible = !s.tab.visible);
+        }
         _ => match event.strip_prefix("later:") {
             Some(kind) => {
                 let delay = app.state::<App>().settings.lock().delay;

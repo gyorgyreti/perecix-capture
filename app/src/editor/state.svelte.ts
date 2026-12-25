@@ -7,6 +7,8 @@ import {
 import { a4Pages, blobOf, makeFile, thumbnail, type Format, type Notes, type PdfKind } from './export';
 import type { Host, Item, Settings } from './host';
 import { Asset, cutPart, drawnIn, renderSaved, turned, type Assets } from './render';
+import { isText } from './text';
+import { usable } from './fonts';
 import { t, ui } from '../lib/ui.svelte';
 
 export const DRAWING = ['arrow', 'rect', 'ellipse', 'text', 'bubble', 'step', 'stamp', 'hi', 'pen', 'spot', 'cover'] as const;
@@ -16,6 +18,7 @@ export type Tool = 'cursor' | 'select' | Drawing | 'crop' | 'band' | 'size' | 'f
 export const WIDTHS = [2.5, 4, 7];
 export const TEXT_SIZES = [14, 20, 30];
 export const STEP_SIZES = [12, 15, 21];
+export type TextLook = Pick<Shape, 'font' | 'bold' | 'italic' | 'under' | 'align' | 'valign' | 'pad' | 'line' | 'shade' | 'op'> & { size: number };
 const MARK = 'perecix-capture-shape:';
 
 export const isColored = (k: string) => ['arrow', 'rect', 'ellipse', 'text', 'bubble', 'step', 'hi', 'pen'].includes(k);
@@ -33,6 +36,12 @@ export class Editor {
   sel = $state<string | null>(null);
   /** The text being written. */
   writing = $state<string | null>(null);
+  /** Something is being set in the side panel: the writing does not end, although the field is left. */
+  setting = false;
+  /** What a new text and a new bubble will be like; the sizes in points of the screen. */
+  looks = $state.raw<Record<'text' | 'bubble', TextLook>>({ text: { size: TEXT_SIZES[1] }, bubble: { size: TEXT_SIZES[1] } });
+  /** The fonts of this computer, once they were needed. */
+  fonts = $state.raw<string[] | null>(null);
   color = $state<Record<string, string>>({ hi: '#F5B301' });
   width = $state(1);
   size = $state(1);
@@ -63,6 +72,8 @@ export class Editor {
   private timer = 0;
   private saving: Promise<void> = Promise.resolve();
   private dirty = false;
+  /** The picture being opened. */
+  private opening = '';
   /** Pictures that are still being written into a file. */
   private making: Promise<unknown> = Promise.resolve();
   private clip: string | null = null;
@@ -97,7 +108,10 @@ export class Editor {
   }
 
   async open(id: string) {
-    if (this.item?.id === id) return;
+    // Asked for twice (at the start and by a message), it would be loaded over what was already done on it.
+    if ((this.opening || this.item?.id) === id) return;
+    this.opening = id;
+    if (this.tool !== 'fx') this.tool = 'cursor';
     await this.flush();
     try {
       const o = await this.host.load(id), doc = readDoc(o.doc);
@@ -105,6 +119,7 @@ export class Editor {
       const assets: Assets = new Map();
       for (const [key, blob] of o.assets) assets.set(key, await toAsset(blob));
       if (!assets.has(doc.base.asset)) throw new Error('the original is missing');
+      if (this.opening !== id) return;
       // A picture with transparent parts stays so, unless paper was put under it.
       if (doc.paper === '#ffffff' && !hasEmpty(doc) && assets.get(doc.base.asset)!.clear) doc.paper = '';
       this.assets = assets;
@@ -114,13 +129,14 @@ export class Editor {
       this.past = [];
       this.future = [];
       this.sel = this.writing = this.area = null;
-      if (this.tool !== 'fx') this.tool = 'cursor';
       this.doc = doc;
       this.item = { id: o.id, name: o.name, at: o.at, w: o.w, h: o.h, app: o.app, title: o.title, url: o.url };
       this.flags();
     } catch (e) {
       console.error(e);
       this.say(t('loadFailed'), true);
+    } finally {
+      if (this.opening === id) this.opening = '';
     }
   }
 
@@ -238,7 +254,7 @@ export class Editor {
     if (k === 'arrow') s.ends = this.ends;
     if (k === 'spot' && this.oval) s.oval = true;
     if (k === 'pen') s.pts = [[x, y]];
-    if (k === 'text' || k === 'bubble') { s.t = ''; s.size = TEXT_SIZES[this.size] * u; }
+    if (isText(k)) Object.assign(s, { t: '' }, this.inPixels(this.looks[k]));
     if (k === 'step') { s.t = nextStep(this.doc!); s.size = STEP_SIZES[this.size] * u; }
     if (k === 'cover') s.mode = this.cover;
     if (k === 'stamp') s.t = this.stamp;
@@ -259,7 +275,26 @@ export class Editor {
   setSize(i: number) {
     this.size = i;
     const s = this.shape;
-    if (s?.size) this.update(s.id, { size: (s.k === 'step' ? STEP_SIZES : TEXT_SIZES)[i] * this.doc!.unit });
+    if (s?.k === 'step') this.update(s.id, { size: STEP_SIZES[i] * this.doc!.unit });
+  }
+  private inPixels(l: Partial<TextLook>): Partial<Shape> {
+    const u = this.doc!.unit;
+    return { ...l, ...(l.size && { size: l.size * u }), ...(l.pad !== undefined && { pad: l.pad * u }) };
+  }
+  /** What the panel shows of the letters. */
+  get look(): TextLook {
+    const s = this.shape, k = this.kind, u = this.doc!.unit;
+    if (s && isText(s.k)) return { ...s, size: (s.size ?? 16) / u, pad: (s.pad ?? 0) / u };
+    return this.looks[isText(k) ? k : 'text'];
+  }
+  setLook(change: Partial<TextLook>, tag = '') {
+    const s = this.shape, k = this.kind;
+    if (!isText(k)) return;
+    this.looks = { ...this.looks, [k]: { ...this.looks[k], ...change } };
+    if (s) this.update(s.id, this.inPixels(change), tag);
+  }
+  async findFonts() {
+    this.fonts ??= usable(await this.host.fonts?.().catch(() => undefined));
   }
   setHand(on: boolean) {
     this.hand = on;
@@ -303,6 +338,7 @@ export class Editor {
     if (!id) return;
     this.writing = null;
     const s = this.doc?.shapes.find((q) => q.id === id);
+    this.setting = false;
     if (s && !s.t?.trim()) {
       this.sel = null;
       this.change({ ...this.doc!, shapes: this.doc!.shapes.filter((q) => q.id !== id) }, `${id}text`);

@@ -2,6 +2,7 @@
 
 import { bendOf, corners, isBox, type Doc, type Point, type Shape } from './doc';
 import { boxOf, curve, drawOrder } from './render';
+import { fromBox, isText, textBox, toBox, turnedTo } from './text';
 
 function toSegment([x, y]: Point, [ax, ay]: Point, [bx, by]: Point): number {
   const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, k = l ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l)) : 0;
@@ -14,6 +15,10 @@ const toPath = (p: Point, l: Point[]) => {
 };
 
 export function hits(s: Shape, p: Point, slack: number): boolean {
+  if (isText(s.k)) {
+    const [bx, by] = toBox(s, p), { w: bw, h: bh } = textBox(s);
+    return bx >= -slack && bx <= bw + slack && by >= -slack && by <= bh + slack;
+  }
   const [x, y, w, h] = boxOf(s), inside = p[0] >= x - slack && p[0] <= x + w + slack && p[1] >= y - slack && p[1] <= y + h + slack;
   const near = slack + (s.w ?? 0) / 2;
   if (s.k === 'arrow') return toPath(p, curve(s)) <= near;
@@ -34,13 +39,17 @@ export function shapeAt(doc: Doc, p: Point, slack: number): Shape | null {
   return drawOrder(doc).reverse().find((s) => hits(s, p, slack)) ?? null;
 }
 
-export type Handle = 'a' | 'b' | 'c1' | 'c2' | 'tail' | 'size' | 'nw' | 'ne' | 'se' | 'sw' | 'n' | 'e' | 's' | 'w';
+export type Handle = 'a' | 'b' | 'c1' | 'c2' | 'tail' | 'turn' | 'turnLow' | 'nw' | 'ne' | 'se' | 'sw' | 'n' | 'e' | 's' | 'w';
 
-export function handles(s: Shape): [Handle, Point][] {
+/** `by`: how far outside of a text's box they are, so that they don't cover the letters. */
+export function handles(s: Shape, by = 0): [Handle, Point][] {
   const [x, y, w, h] = boxOf(s);
   if (s.k === 'arrow') return [['c1', bendOf(s)[0]], ['c2', bendOf(s)[1]], ['a', [s.x1, s.y1]], ['b', [s.x2, s.y2]]];
-  if (s.k === 'text') return [['size', [x + w, y + h]]];
-  if (s.k === 'bubble') return [['size', [x + w, y + h]], ['tail', s.tail ?? [x + w / 2, y + h * 1.8]]];
+  if (isText(s.k)) {
+    const at = (h: Handle, a: number, b: number): [Handle, Point] => [h, fromBox(s, [a, b])], r = w + by, u = h + by;
+    const all = [at('n', w / 2, -by), at('e', r, h / 2), at('s', w / 2, u), at('w', -by, h / 2), at('nw', -by, -by), at('ne', r, -by), at('se', r, u), at('sw', -by, u)];
+    return [...all, ...(s.k === 'text' ? [at('turn', w / 2, -4 * by), at('turnLow', w / 2, h + 4 * by)] : [['tail', s.tail ?? [x + w / 2, y + h * 1.8]] as [Handle, Point]])];
+  }
   if (!isBox(s.k)) return [];
   const four: [Handle, Point][] = [['nw', [x, y]], ['ne', [x + w, y]], ['se', [x + w, y + h]], ['sw', [x, y + h]]];
   if (s.k === 'img' || s.k === 'stamp') return four;
@@ -48,7 +57,7 @@ export function handles(s: Shape): [Handle, Point][] {
 }
 
 export const cursorOf = (h: Handle) =>
-  (({ a: 'crosshair', b: 'crosshair', c1: 'move', c2: 'move', tail: 'crosshair', size: 'nwse-resize', nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize' }) as const)[h];
+  (({ a: 'crosshair', b: 'crosshair', c1: 'move', c2: 'move', tail: 'crosshair', turn: 'grab', turnLow: 'grab', nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize' }) as const)[h];
 
 /** The end of a line or a box, held to straight angles or to a square while Shift is down. */
 export function straightened(k: string, [ax, ay]: Point, [x, y]: Point): Point {
@@ -77,10 +86,7 @@ export function dragHandle(s: Shape, h: Handle, p: Point, shift: boolean): Shape
     return { ...s, bend };
   }
   if (h === 'tail') return { ...s, tail: p };
-  if (h === 'size') {
-    const [x, y, w, bh] = boxOf(s), k = Math.max((p[0] - x) / w, (p[1] - y) / bh);
-    return { ...s, size: Math.max(8, Math.min(400, (s.size ?? 16) * k)) };
-  }
+  if (isText(s.k)) return h === 'turn' || h === 'turnLow' ? turnText(s, p, h === 'turn' ? 90 : -90, shift) : dragText(s, h, toBox(s, p));
   const [x, y, w, bh] = corners(s);
   let l = x, t = y, r = x + w, b = y + bh;
   if (h.includes('w')) l = p[0];
@@ -100,4 +106,31 @@ export function dragHandle(s: Shape, h: Handle, p: Point, shift: boolean): Shape
     n.clip = [n.x1 + (s.clip[0] - x) * kx, n.y1 + (s.clip[1] - y) * ky, s.clip[2] * kx, s.clip[3] * ky];
   }
   return n;
+}
+
+/** The sides give the box another width or height, the corners make all of it larger or smaller. */
+function dragText(s: Shape, h: Handle, [px, py]: Point): Shape {
+  const { w, h: bh } = textBox(s), size = s.size ?? 16, [boxW, boxH] = s.box ?? [0, 0];
+  if (h.length === 1) {
+    const least = size * (s.k === 'bubble' ? 2.7 : 1) + 2 * (s.pad ?? 0);
+    const box: [number, number] = h === 'e' ? [Math.max(least, px), boxH] : h === 'w' ? [Math.max(least, w - px), boxH] : h === 's' ? [boxW, Math.max(1, py)] : [boxW, Math.max(1, bh - py)];
+    const n: Shape = { ...s, box }, now = textBox(n);
+    // It is not lower than its rows; the side opposite to the dragged one stays where it is.
+    if (box[1]) n.box = [box[0], now.h];
+    const [x1, y1] = fromBox(s, [h === 'w' ? w - now.w : 0, h === 'n' ? bh - now.h : 0]);
+    return { ...n, x1, y1 };
+  }
+  const west = h.includes('w'), north = h.includes('n'), wide = west ? w - px : px, tall = north ? bh - py : py;
+  const k = Math.max(8 / size, Math.min(400 / size, Math.max(wide / w, tall / bh)));
+  const [x1, y1] = fromBox(s, [west ? w - w * k : 0, north ? bh - bh * k : 0]);
+  return { ...s, x1, y1, size: size * k, ...(s.box && { box: [boxW * k, boxH * k] as [number, number] }), ...(s.pad && { pad: s.pad * k }) };
+}
+
+function turnText(s: Shape, p: Point, from: number, shift: boolean): Shape {
+  const { w, h } = textBox(s), [cx, cy] = fromBox(s, [w / 2, h / 2]);
+  let a = (Math.atan2(p[1] - cy, p[0] - cx) * 180) / Math.PI + from;
+  const straight = Math.round(a / 90) * 90;
+  if (shift) a = Math.round(a / 15) * 15;
+  else if (Math.abs(a - straight) < 3) a = straight;
+  return turnedTo(s, a);
 }
