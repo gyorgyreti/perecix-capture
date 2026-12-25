@@ -1,7 +1,7 @@
 //! Files and the clipboard.
 
 use std::borrow::Cow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use capture_core::names;
 use capture_screen::Picture;
@@ -12,6 +12,11 @@ use crate::state::{self, App};
 pub fn copy(p: &Picture) -> Result<(), String> {
     let image = arboard::ImageData { width: p.w as usize, height: p.h as usize, bytes: Cow::Borrowed(&p.data) };
     arboard::Clipboard::new().and_then(|mut c| c.set_image(image)).map_err(|e| e.to_string())
+}
+
+/// The file itself: it can be pasted into a folder, a mail or a chat.
+pub fn copy_file(p: &Path) -> Result<(), String> {
+    arboard::Clipboard::new().and_then(|mut c| c.set().file_list(&[p])).map_err(|e| e.to_string())
 }
 
 pub fn pasted() -> Option<Picture> {

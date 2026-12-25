@@ -3,4 +3,4 @@
 pub mod library;
 pub mod names;
 
-pub use library::{Item, Library, Meta, Opened, EXTENSION};
+pub use library::{Film, Item, Library, Meta, Opened, EXTENSION};

@@ -19,6 +19,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 capture-core = { path = "../../crates/capture-core" }
 capture-screen = { path = "../../crates/capture-screen" }
+capture-video = { path = "../../crates/capture-video" }
 tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"

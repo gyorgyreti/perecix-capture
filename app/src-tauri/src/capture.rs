@@ -7,6 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use capture_core::names::{self, Facts};
 use capture_core::{Item, Meta};
 use capture_screen::{Monitor, Picture, Rect, Trouble, Window};
+use capture_video::Target;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -18,7 +19,7 @@ use crate::state::{self, App};
 use crate::{native, windows};
 
 /// The largest side of the small picture in the library.
-const THUMB: u32 = 480;
+pub const THUMB: u32 = 480;
 
 pub struct Shot {
     pub monitor: Monitor,
@@ -49,6 +50,12 @@ pub fn selecting(app: &AppHandle) -> bool {
     app.state::<App>().capture.session.lock().is_some()
 }
 
+/// Shows a countdown; `left` tells when it is over.
+pub fn count(app: &AppHandle, seconds: u32, show: impl FnOnce(&AppHandle)) {
+    *app.state::<App>().capture.ends.lock() = Some(Instant::now() + Duration::from_secs(seconds.into()));
+    show(app);
+}
+
 /// Milliseconds left of the countdown.
 pub fn left(app: &AppHandle) -> u64 {
     app.state::<App>().capture.ends.lock().map_or(0, |t| t.saturating_duration_since(Instant::now()).as_millis() as u64)
@@ -62,6 +69,8 @@ pub struct Begin {
     pub kind: String,
     /// With the bar of every kind.
     pub bar: bool,
+    /// The place of a video is chosen.
+    pub video: bool,
     pub w: u32,
     pub h: u32,
     /// Pixels in a point.
@@ -93,7 +102,7 @@ pub struct Choice {
     /// In the pixels of the picture.
     pub rect: Option<Rect>,
     pub window: Option<String>,
-    /// done | edit | copy
+    /// done | edit | copy | record
     pub action: String,
 }
 
@@ -119,6 +128,10 @@ pub fn start(app: &AppHandle, kind: &str, delay: u32, hide_main: bool) {
         if kind == "clipboard" {
             return from_clipboard(&app);
         }
+        // While a video is made, its own key ends it, and pictures can be taken as usual.
+        if kind == "video" && crate::video::next(&app) {
+            return;
+        }
         if let Err(t) = work(&app, &kind, delay, hide_main, turn) {
             stop(&app);
             trouble(&app, t);
@@ -135,7 +148,7 @@ fn trouble(app: &AppHandle, t: Trouble) {
     say(app, "e_capture");
 }
 
-fn say(app: &AppHandle, key: &str) {
+pub fn say(app: &AppHandle, key: &str) {
     app.dialog().message(app.state::<App>().tr(key)).title("Perecix Capture").kind(MessageDialogKind::Warning).show(|_| {});
 }
 
@@ -231,7 +244,8 @@ fn work(app: &AppHandle, kind: &str, delay: u32, hide_main: bool, turn: u32) -> 
             Begin {
                 index: i,
                 kind: if ["window", "screen"].contains(&kind) { kind.to_string() } else { "area".into() },
-                bar: kind == "bar",
+                bar: kind == "bar" || kind == "video",
+                video: kind == "video",
                 w: shot.picture.w,
                 h: shot.picture.h,
                 zoom: m.zoom,
@@ -293,6 +307,7 @@ fn end(app: &AppHandle, s: Session, cancelled: bool) {
 
 /// Esc, or anything that goes wrong.
 pub fn stop(app: &AppHandle) {
+    crate::video::back(app);
     let st = app.state::<App>();
     st.capture.turn.fetch_add(1, Ordering::SeqCst);
     windows::close(app, "countdown");
@@ -322,6 +337,9 @@ pub fn choose(app: &AppHandle, c: Choice) {
 
 fn cut(app: &AppHandle, s: Session, c: &Choice) -> Result<(), Trouble> {
     let empty = Trouble::Failed("empty");
+    if c.action == "record" {
+        return record(app, s, c);
+    }
     let (monitor, picture) = s.shots.get(c.index).map(|x| (x.monitor.clone(), x.picture.clone())).ok_or(empty)?;
     let (part, meta) = if let Some(w) = s.windows.iter().find(|w| c.kind == "window" && Some(w.id.to_string()) == c.window) {
         let r = in_pixels(&monitor, &w.rect);
@@ -336,6 +354,26 @@ fn cut(app: &AppHandle, s: Session, c: &Choice) -> Result<(), Trouble> {
     };
     end(app, s, false);
     finish(app, part.ok_or(empty)?, &monitor, meta, &c.action)
+}
+
+/// The same choice, but for a video.
+fn record(app: &AppHandle, s: Session, c: &Choice) -> Result<(), Trouble> {
+    let m = s.shots.get(c.index).map(|x| x.monitor.clone()).ok_or(Trouble::Failed("empty"))?;
+    let (target, about) = if let Some(w) = s.windows.iter().find(|w| c.kind == "window" && Some(w.id.to_string()) == c.window) {
+        (Target::Window(m, w.clone()), (w.app.clone(), w.title.clone()))
+    } else if let (Some(r), "area") = (&c.rect, c.kind.as_str()) {
+        let _ = state::change(app, |s| s.last = Some(Last { monitor: m.id, rect: *r }));
+        let place = Rect { x: m.rect.x + r.x / m.scale, y: m.rect.y + r.y / m.scale, w: r.w / m.scale, h: r.h / m.scale };
+        let about = about(&s, &m, r);
+        (Target::Area(m, place), about)
+    } else {
+        let all = m.rect;
+        (Target::Area(m, all), s.front.clone())
+    };
+    let before = s.before;
+    end(app, s, false);
+    crate::video::setup(app, target, about, before);
+    Ok(())
 }
 
 pub fn now() -> i64 {
@@ -361,7 +399,7 @@ pub fn keep(app: &AppHandle, p: &Picture, zoom: f64, name: &str, meta: Meta) -> 
 fn finish(app: &AppHandle, p: Picture, monitor: &Monitor, (program, title): (String, String), action: &str) -> Result<(), Trouble> {
     let st = app.state::<App>();
     let s = st.settings.lock().clone();
-    let meta = Meta { at: now(), w: p.w, h: p.h, app: program, title, url: String::new() };
+    let meta = Meta { at: now(), w: p.w, h: p.h, app: program, title, ..Meta::default() };
     let name = names::from_pattern(&s.pattern, &Facts { at: meta.at, app: &meta.app, title: &meta.title, number: s.number });
     let after = match action {
         "edit" => "editor",

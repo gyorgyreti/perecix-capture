@@ -3,6 +3,9 @@
 //!
 //! A `.pcapture` is a ZIP: `meta.json` (when, from which app, how large), `doc.json` (what is drawn, see
 //! `app/src/editor/doc.ts`), `thumb.png`, and the pictures under `assets/`. Nothing is compressed again, PNGs are already.
+//!
+//! A video has two files with the same name: the recording itself is an ordinary `.mp4`, never changed after it was made, and
+//! its `.pcapture` has the cuts (`app/src/cutter/cuts.ts`) and the height of the sound (`assets/wave`).
 
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -18,6 +21,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 use crate::names;
 
 pub const EXTENSION: &str = "pcapture";
+pub const FILM: &str = "mp4";
 /// The folder of the library in the user's folder.
 pub const FOLDER: &str = "Library";
 const META: &str = "meta.json";
@@ -42,6 +46,19 @@ pub struct Meta {
     pub title: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
+    /// It is a video.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub film: Option<Film>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Film {
+    /// 30 in every second.
+    pub pictures: u64,
+    pub sound: bool,
+    /// Bytes of the recording.
+    pub size: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -94,6 +111,28 @@ fn open(path: &Path) -> io::Result<ZipArchive<File>> {
 fn version(path: &Path) -> u64 {
     let changed = fs::metadata(path).and_then(|m| m.modified()).ok();
     changed.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// A name that is free for a picture and for its recording too.
+fn free_name(dir: &Path, name: &str) -> PathBuf {
+    let mut path = names::free_path(dir, name, EXTENSION);
+    let mut n = 2;
+    while path.exists() || path.with_extension(FILM).exists() {
+        path = dir.join(format!("{name} ({n}).{EXTENSION}"));
+        n += 1;
+    }
+    path
+}
+
+/// Also to another disk.
+fn move_file(from: &Path, to: &Path) -> io::Result<()> {
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    fs::copy(from, to).inspect_err(|_| {
+        let _ = fs::remove_file(to);
+    })?;
+    fs::remove_file(from)
 }
 
 /// Writes the whole file beside the old one first, so that a power cut can't leave half a picture.
@@ -195,13 +234,44 @@ impl Library {
         out
     }
 
+    fn month(&self, at: i64) -> io::Result<PathBuf> {
+        let dir = self.root.join(names::local(at).format("%Y-%m").to_string());
+        fs::create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
+    /// Takes over a finished recording. `wave`: the height of its sound.
+    pub fn create_film(&self, name: &str, meta: &Meta, doc: &serde_json::Value, wave: Vec<u8>, thumb: &[u8], film: &Path) -> io::Result<Item> {
+        let path = free_name(&self.month(meta.at)?, name);
+        move_file(film, &path.with_extension(FILM))?;
+        write_atomic(&path, &pack(meta, &serde_json::to_vec(doc)?, thumb, &[("wave".into(), wave)])?)?;
+        self.item(&path)
+    }
+
+    /// The recording that belongs to an item.
+    pub fn film(&self, id: &str) -> io::Result<PathBuf> {
+        let path = self.path(id)?.with_extension(FILM);
+        if path.is_file() { Ok(path) } else { Err(io::ErrorKind::NotFound.into()) }
+    }
+
+    /// The files of an item.
+    pub fn files(&self, id: &str) -> io::Result<Vec<PathBuf>> {
+        let path = self.path(id)?;
+        let film = self.item(&path).ok().and_then(|i| i.meta.film).and_then(|_| self.film(id).ok());
+        Ok([path].into_iter().chain(film).collect())
+    }
+
+    /// Saves only the changed document; the pictures stay as they are.
+    pub fn store_doc(&self, id: &str, doc: &serde_json::Value) -> io::Result<Item> {
+        let o = self.open(id)?;
+        self.store(id, doc, &o.assets, vec![], &self.thumb(id)?, (o.item.meta.w, o.item.meta.h))
+    }
+
     pub fn create(&self, name: &str, meta: &Meta, doc: &serde_json::Value, base: (&str, Vec<u8>), thumb: &[u8]) -> io::Result<Item> {
         if !asset_ok(base.0) {
             return Err(bad("name of the picture"));
         }
-        let dir = self.root.join(names::local(meta.at).format("%Y-%m").to_string());
-        fs::create_dir_all(&dir)?;
-        let path = names::free_path(&dir, name, EXTENSION);
+        let path = free_name(&self.month(meta.at)?, name);
         write_atomic(&path, &pack(meta, &serde_json::to_vec(doc)?, thumb, &[(base.0.to_string(), base.1)])?)?;
         self.item(&path)
     }
@@ -251,8 +321,17 @@ impl Library {
         if path.file_stem().is_some_and(|s| s.to_string_lossy() == name) {
             return self.item(&path);
         }
-        let new = names::free_path(path.parent().unwrap_or(&self.root), &name, EXTENSION);
-        fs::rename(&path, &new)?;
+        let new = free_name(path.parent().unwrap_or(&self.root), &name);
+        let film = self.files(id)?.into_iter().nth(1);
+        if let Some(f) = &film {
+            fs::rename(f, new.with_extension(FILM))?;
+        }
+        fs::rename(&path, &new).inspect_err(|_| {
+            // The two never go by different names.
+            if let Some(f) = &film {
+                let _ = fs::rename(new.with_extension(FILM), f);
+            }
+        })?;
         self.item(&new)
     }
 }
@@ -315,6 +394,32 @@ mod tests {
         assert!(l.get(&a.id).is_err() && l.asset(&r.id, "base").is_ok());
         assert_eq!(l.rename(&r.id, "x/../y").unwrap().name, "x .. y");
         assert!(l.rename(&r.id, "...").is_err());
+    }
+
+    #[test]
+    fn a_video_has_two_files_with_one_name() {
+        let (d, l) = library();
+        let recorded = d.path().join("recorded.mp4");
+        let film = || {
+            fs::write(&recorded, "film").unwrap();
+            let meta = Meta { at: 1_770_000_000_000, film: Some(Film { pictures: 90, sound: true, size: 4 }), ..Meta::default() };
+            l.create_film("Clip", &meta, &json!({ "v": 1 }), vec![5, 6], &[9], &recorded).unwrap()
+        };
+        let (a, b) = (film(), film());
+        assert_eq!((a.name.as_str(), b.name.as_str(), recorded.exists()), ("Clip", "Clip (2)", false));
+        assert_eq!((l.asset(&a.id, "wave").unwrap(), fs::read(l.film(&a.id).unwrap()).unwrap()), (vec![5, 6], b"film".to_vec()));
+        let c = l.store_doc(&a.id, &json!({ "v": 1, "cuts": [[1, 2]] })).unwrap();
+        assert_eq!((c.meta.film, l.open(&a.id).unwrap().doc["cuts"][0][1].as_i64()), (a.meta.film, Some(2)));
+        assert_eq!((l.asset(&a.id, "wave").unwrap(), l.thumb(&a.id).unwrap()), (vec![5, 6], vec![9]));
+
+        let r = l.rename(&a.id, "Clip (2)").unwrap();
+        assert_eq!((r.name.as_str(), l.files(&r.id).unwrap().len()), ("Clip (2) (2)", 2));
+        assert!(l.film(&a.id).is_err() && l.film("../x.pcapture").is_err());
+        // Somebody's own video beside a picture is not ours.
+        let p = add(&l, "Picture", 1_770_000_000_000);
+        fs::write(l.path(&p.id).unwrap().with_extension(FILM), "not ours").unwrap();
+        assert_eq!(l.files(&p.id).unwrap().len(), 1);
+        assert_eq!(add(&l, "Picture", 1_770_000_000_000).name, "Picture (2)");
     }
 
     #[test]

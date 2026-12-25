@@ -446,7 +446,6 @@ dependencies = [
  "objc2-foundation",
  "objc2-screen-capture-kit",
  "parking_lot",
- "tempfile",
  "windows 0.62.2",
 ]
 
@@ -2881,6 +2880,7 @@ dependencies = [
  "block2",
  "capture-core",
  "capture-screen",
+ "capture-video",
  "drag",
  "image-webp",
  "objc2",

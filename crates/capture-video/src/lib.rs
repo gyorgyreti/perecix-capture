@@ -30,6 +30,8 @@ use std::path::Path;
 use capture_screen::{Monitor, Picture, Rect, Window};
 
 pub use export::{export, kept, Export};
+/// For tests: where the mouse button is down on the sample screen.
+pub use sample::PRESSED;
 pub use record::{Made, Options, Recorder, Status};
 
 /// Pictures in a second.
