@@ -30,7 +30,7 @@ const lang = get('lang', 'en') as 'hu' | 'en';
 let info: Info = {
   version: '0.1.0', platform: get('platform', 'macos') as Info['platform'], lang, taken: get('taken') ? ['window'] : [], folder: '/Users/sample/Pictures/Perecix Capture', allowed: !get('missing'),
   settings: {
-    language: lang, theme: get('theme', 'light') as 'light', format: 'png', pattern: '{date} {time} {app}', after: 'preview', also_copy: false, quick: false, delay: 5, pdf_notes: true, styles: [],
+    language: lang, theme: get('theme', 'light') as 'light', format: 'png', pattern: '{date} {time} {app}', after: 'preview', also_copy: false, quick: false, delay: 5, pdf_notes: true,
     hotkeys: { area: 'ctrl+shift+1', window: 'ctrl+shift+2', screen: 'ctrl+shift+3', again: 'ctrl+shift+4', bar: 'ctrl+shift+5', clipboard: '' },
   },
 };

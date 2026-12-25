@@ -6,7 +6,7 @@ import { nameOf } from './plan';
 import * as store from './store';
 
 const urls = new Map<string, string>();
-const defaults: Settings = { format: 'png', pdfNotes: true, styles: [] };
+const defaults: Settings = { format: 'png', pdfNotes: true };
 const settings = async (): Promise<Settings> => ({ ...defaults, ...(await chrome.storage.local.get('settings')).settings });
 
 export const host: Host = {

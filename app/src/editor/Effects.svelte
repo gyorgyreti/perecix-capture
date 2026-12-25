@@ -1,9 +1,8 @@
 <script lang="ts">
   // The effects of the whole picture, or of a picture put on it.
-  import Icon from '../lib/Icon.svelte';
   import { t } from '../lib/ui.svelte';
   import type { Key } from '../lib/messages';
-  import { BACKS, RATIOS, SIDES, STYLES, type EdgeStyle, type Fx } from './doc';
+  import { BACKS, RATIOS, SIDES, type EdgeStyle } from './doc';
   import EdgeShape from './EdgeShape.svelte';
   import Section from './Section.svelte';
   import Slider from './Slider.svelte';
@@ -22,36 +21,10 @@
     const s = BACKS[i]?.[1] ?? ['#fff'];
     return s.length > 1 ? `linear-gradient(135deg, ${s.join(', ')})` : s[0];
   };
-  /** The small picture of a style, drawn with CSS. */
-  const look = (f: Fx) => {
-    const s: string[] = [];
-    if (f.round.on) s.push('border-radius: 4px');
-    if (f.line.on) s.push(`outline: ${f.line.w > 10 ? 3 : 1.5}px solid ${f.line.c}`);
-    if (f.shadow.on) s.push('box-shadow: 0 3px 5px rgba(20,20,20,.5)');
-    if (f.edge.st !== 'straight' && f.edge.st !== 'fade') s.push('clip-path: polygon(0 0, 100% 0, 94% 20%, 100% 45%, 93% 70%, 97% 92%, 80% 100%, 62% 90%, 45% 100%, 25% 91%, 10% 100%, 0 93%)');
-    return s.join(';');
-  };
   const dirs = [0, 1, 2].flatMap((y) => [0, 1, 2].map((x) => [x, y] as [number, number]));
   const dirName = ([x, y]: [number, number]) => [['top', '', 'bottom'][y], ['left', '', 'right'][x]].filter(Boolean).map((k) => t(k as Key)).join(', ') || t('center');
 </script>
 
-{#snippet preset(name: string, title: string, f: Fx, drop = false)}
-  <div class="preset">
-    <button type="button" class="choice" aria-pressed={!own && ed.doc?.style === name} onclick={() => ed.setStyle(name, structuredClone(f))}>
-      <span class="paper" style="background: {f.back.on ? bg(f.back.bg) : 'var(--stage)'}"><span style={look(f)}></span></span>{title}
-    </button>
-    {#if drop}<button type="button" class="drop" title={t('removeStyle')} aria-label="{t('removeStyle')}: {title}" onclick={() => ed.dropStyle(name)}><Icon name="x" size={11} /></button>{/if}
-  </div>
-{/snippet}
-
-<div>
-  <h3 class="label">{t('styles')}</h3>
-  <div class="presets">
-    {#each STYLES as [key] (key)}{@render preset(key, t(key as Key), ed.ready(key))}{/each}
-    {#each ed.settings.styles as s (s.name)}{@render preset(s.name, s.name, s.fx, true)}{/each}
-  </div>
-  {#if !own}<button type="button" class="keep" onclick={() => ed.keepStyle()}>{t('saveStyle')}</button>{/if}
-</div>
 <div class="sections">
   <Section name={t('edge')} on={shaped} flip={(on) => ed.setFx('edge', on && !SIDES.some((s) => fx.edge.sides[s]) ? { st: lastEdge, sides: { ...fx.edge.sides, b: true } } : { st: on ? lastEdge : 'straight' })}>
     <EdgeShape st={fx.edge.st} z={fx.edge.z} sides={fx.edge.sides} set={setEdge} setZ={(z) => ed.setFx('edge', { z })} setSide={(s, on) => ed.setFx('edge', { sides: { ...fx.edge.sides, [s]: on } })} />
@@ -99,70 +72,6 @@
 </div>
 
 <style>
-  .presets {
-    display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
-    gap: 6px;
-  }
-  .preset {
-    position: relative;
-    min-width: 0;
-  }
-  .preset .choice {
-    width: 100%;
-    height: 62px;
-    padding: 5px 2px 4px;
-    flex-direction: column;
-    gap: 4px;
-    font-size: 11.5px;
-    white-space: nowrap;
-    overflow: hidden;
-  }
-  .paper {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 52px;
-    height: 34px;
-    flex: none;
-    border-radius: 4px;
-  }
-  .paper span {
-    display: block;
-    width: 30px;
-    height: 19px;
-    background: linear-gradient(#4e7364 0 5px, #ffffff 5px);
-  }
-  .drop {
-    position: absolute;
-    right: -4px;
-    top: -4px;
-    width: 18px;
-    height: 18px;
-    padding: 0;
-    border: 1px solid var(--border-strong);
-    border-radius: 9px;
-    background: var(--surface);
-    display: none;
-    align-items: center;
-    justify-content: center;
-  }
-  .preset:hover .drop,
-  .drop:focus-visible {
-    display: flex;
-  }
-  .keep {
-    width: 100%;
-    height: 32px;
-    margin-top: 6px;
-    border: 1px dashed var(--border-strong);
-    border-radius: 9px;
-    background: transparent;
-    font-size: 12.5px;
-  }
-  .keep:hover {
-    background: var(--surface-2);
-  }
   .sections {
     border-bottom: 1px solid var(--border);
   }

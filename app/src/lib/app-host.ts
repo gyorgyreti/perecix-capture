@@ -27,9 +27,9 @@ export async function load(id: string) {
 export const appHost = (library: () => void): Host => ({
   settings: async () => {
     const s = app.info.settings;
-    return { format: s.format, pdfNotes: s.pdf_notes, styles: s.styles };
+    return { format: s.format, pdfNotes: s.pdf_notes };
   },
-  keep: ({ format, pdfNotes, styles }) => set({ ...(format && { format }), ...(pdfNotes !== undefined && { pdf_notes: pdfNotes }), ...(styles && { styles }) }),
+  keep: ({ format, pdfNotes }) => set({ ...(format && { format }), ...(pdfNotes !== undefined && { pdf_notes: pdfNotes }) }),
   recent: async () => (await api.items()).slice(0, 60),
   thumb: (i: Item) => api.thumb(i as AppItem),
   load,

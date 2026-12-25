@@ -65,13 +65,17 @@ A **Beállítások → Gyorsbillentyűk** résznél mást is választhatsz, vagy
 - **Utána** egy kis előnézet jelenik meg a sarokban: másolhatod, mentheted, szerkesztheted, vagy áthúzhatod egy másik
   programba. A beállításokban választhatod azt is, hogy rögtön a szerkesztő nyíljon meg, vagy a kép csak a vágólapra
   kerüljön.
-- **A szerkesztőben** később is minden módosítható, mentés után is. Az alsó sávból húzz egy korábbi képet a képre, ha mellé
-  vagy rá akarod tenni. A **Sáv kivétele** egy sávot vesz ki a középből, egyenes, tépett vagy hullámos széllel.
+- **A szerkesztőben** később is minden módosítható, mentés után is. Az alsó sávból húzz egy korábbi képet a képre: ott marad,
+  ahol elengeded, a négy felirat egyikén pedig a kép mellé kerül. Ha kilóg, a vászon kitágul, és ami üres marad, az átlátszó
+  (szürke kockák jelzik). A **Sáv kivétele** egy sávot vesz ki a középből, egyenes, tépett vagy hullámos széllel.
+- **A Kijelölés** a kép egy részére való: a Ctrl+C (Cmd+C) másolja, a Ctrl+X vagy a Delete kiveszi, ha pedig elhúzod,
+  kivágódik, és mozog. Alttal a másolata mozog. A Ctrl+A mindent kijelöl.
+- **A nyíl** a két kék pontjával hajlítható. Mindkét vége lehet nyíl, hegyes nyíl, pont, karika vagy semmi.
 - **A Kitakarás** egy színnel fedi el, ami alatta van, és a mentett képben semmi nem marad belőle. Az elmosás és a mozaik
   csak dísznek való: ami alattuk van, az néha kitalálható.
 - **Mentés:** PNG, JPG, WebP vagy PDF (egy hosszú oldal vagy A4-es lapok), a választott mappába (`Képek/Perecix Capture`).
   Minden kép a könyvtárban is ott van, a mappa `Library` részében, `.pcapture` fájlként: Windowson és Macen is megnyílik.
-  Ez az eredeti képet őrzi, azt is, amit letakartál vagy levágtál, ezért másnak a mentett képet küldd, ne ezt a fájlt.
+  Ez az eredeti képet őrzi, azt is, amit letakartál, kivágtál vagy levágtál, ezért másnak a mentett képet küldd, ne ezt a fájlt.
 
 ## Fejlesztés
 

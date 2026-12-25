@@ -47,8 +47,6 @@ pub struct Settings {
     pub quick: bool,
     pub delay: u32,
     pub pdf_notes: bool,
-    /// The user's own styles, as the editor made them.
-    pub styles: Vec<Value>,
     /// The number of the next picture.
     pub number: u32,
     pub last: Option<Last>,
@@ -68,7 +66,6 @@ impl Default for Settings {
             quick: false,
             delay: 5,
             pdf_notes: false,
-            styles: Vec::new(),
             number: 1,
             last: None,
         }

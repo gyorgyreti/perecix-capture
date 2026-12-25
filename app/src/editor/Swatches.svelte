@@ -2,7 +2,8 @@
   import { t } from '../lib/ui.svelte';
   import { COLOR_KEYS, COLORS } from './doc';
   let { value, pick }: { value: string; pick: (c: string) => void } = $props();
-  const own = $derived(!COLORS.some((c) => c.toLowerCase() === value.toLowerCase()));
+  /** An empty value is none of the colours: transparent. */
+  const own = $derived(!!value && !COLORS.some((c) => c.toLowerCase() === value.toLowerCase()));
 </script>
 
 <div class="row">
@@ -11,7 +12,7 @@
   {/each}
   <label class={{ on: own }} title={t('otherColor')}>
     <span style="background: {own ? value : 'conic-gradient(#d43d2a, #f5b301, #1fa971, #2563eb, #9b4dca, #d43d2a)'}"></span>
-    <input type="color" aria-label={t('otherColor')} {value} oninput={(e) => pick(e.currentTarget.value)} />
+    <input type="color" aria-label={t('otherColor')} value={value || '#ffffff'} oninput={(e) => pick(e.currentTarget.value)} />
   </label>
 </div>
 

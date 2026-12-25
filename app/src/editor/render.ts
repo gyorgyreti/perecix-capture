@@ -2,11 +2,11 @@
 // they cannot differ. `ctx.filter` is not used: Safari's engine, which the Mac app runs in, does not know it everywhere.
 
 import {
-  BACKS, corners, intersect, isLine, layout, outlineWidth, SIDES,
-  type Doc, type Fx, type Layout, type Point, type Rect, type Shape,
+  BACKS, bendOf, corners, inside, intersect, layout, outlineWidth, ROUGH, SIDES,
+  type Doc, type End, type Fx, type Layout, type Point, type Rect, type Shape,
 } from './doc';
 import { outline, trace, type Edge, type Edges } from './paper';
-import { seedOf, sketchEllipse, sketchLine, sketchRect } from './sketch';
+import { seedOf, sketchEllipse, sketchLine, sketchRect, type Hand } from './sketch';
 
 type Ctx = CanvasRenderingContext2D;
 export const FONT = "'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, Inter, system-ui, 'Segoe UI Emoji', 'Apple Color Emoji', sans-serif";
@@ -32,6 +32,14 @@ export class Asset {
     this.w = image.width;
     this.h = image.height;
     this.halves = [image];
+  }
+  /** Has it transparent parts? */
+  get clear(): boolean {
+    const img = this.at(1000 / Math.max(this.w, this.h, 1000)), [c, ctx] = canvas(img.width, img.height);
+    ctx.drawImage(img, 0, 0);
+    const { data } = ctx.getImageData(0, 0, c.width, c.height);
+    for (let i = 3; i < data.length; i += 4) if (data[i] < 250) return true;
+    return false;
   }
   at(scale: number): HTMLCanvasElement | ImageBitmap {
     let i = 0;
@@ -91,21 +99,21 @@ export function boxOf(s: Shape): Rect {
     const xs = s.pts.map((p) => p[0]), ys = s.pts.map((p) => p[1]), x = Math.min(...xs), y = Math.min(...ys);
     return [x, y, Math.max(...xs) - x, Math.max(...ys) - y];
   }
-  if (isLine(s.k) && s.mid) {
+  if (s.k === 'arrow' && s.bend) {
     const p = curve(s), xs = p.map((q) => q[0]), ys = p.map((q) => q[1]), x = Math.min(...xs), y = Math.min(...ys);
     return [x, y, Math.max(...xs) - x, Math.max(...ys) - y];
   }
   return corners(s);
 }
 
-/** Points of a line that may be bent: a curve through its middle point. */
+/** Points of an arrow that may be bent. */
 export function curve(s: Shape): Point[] {
   const a: Point = [s.x1, s.y1], b: Point = [s.x2, s.y2];
-  if (!s.mid) return [a, b];
-  const c: Point = [2 * s.mid[0] - (a[0] + b[0]) / 2, 2 * s.mid[1] - (a[1] + b[1]) / 2], out: Point[] = [];
-  for (let i = 0; i <= 32; i++) {
-    const t = i / 32, u = 1 - t;
-    out.push([u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]);
+  if (!s.bend) return [a, b];
+  const [c, d] = bendOf(s), out: Point[] = [], n = 48;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+    out.push([k[0] * a[0] + k[1] * c[0] + k[2] * d[0] + k[3] * b[0], k[0] * a[1] + k[1] * c[1] + k[2] * d[1] + k[3] * b[1]]);
   }
   return out;
 }
@@ -175,54 +183,79 @@ export function drawStamp(ctx: Ctx, t: string, x: number, y: number, size: numbe
   ctx.restore();
 }
 
-function drawArrowHead(ctx: Ctx, s: Shape, points: Point[], unit: number) {
-  const w = s.w ?? 4, [x, y] = points[points.length - 1];
-  // The direction comes from a bit further back, so that the head of a bent arrow does not jump.
-  const n = 2.5 * unit + w * 3.4, from = points.slice(0, -1).reverse().find((p) => Math.hypot(p[0] - x, p[1] - y) >= n) ?? points[0];
-  const a = Math.atan2(y - from[1], x - from[0]), at = (d: number): Point => [x - n * 1.25 * Math.cos(a + d), y - n * 1.25 * Math.sin(a + d)];
-  if (s.hand) {
-    ctx.beginPath();
-    sketchLine(ctx, [at(0.5), [x, y], at(-0.5)], seedOf(s.id) + 77, unit);
-    ctx.stroke();
+/** How much of the line is left out at an end, so that it does not blunt a tip or cross a ring. */
+const cutOf = (end: End, w: number, unit: number) => ({ none: 0, dot: 0, arrow: 1.5 * unit + w * 2.4, sharp: 3.2 * unit + w * 2.9, ring: ringOf(w, unit) })[end];
+const ringOf = (w: number, unit: number) => 2.5 * unit + w * 1.5;
+
+/** The points without the last `cut` of the way to the last one. */
+function shortened(p: Point[], cut: number): Point[] {
+  if (!cut) return p;
+  const end = p[p.length - 1], kept = p.filter((q) => Math.hypot(q[0] - end[0], q[1] - end[1]) > cut), last = kept[kept.length - 1];
+  if (!last) return [];
+  const d = Math.hypot(end[0] - last[0], end[1] - last[1]), k = (d - cut) / d;
+  return [...kept, [last[0] + (end[0] - last[0]) * k, last[1] + (end[1] - last[1]) * k]];
+}
+
+/** What is at the last of the points. */
+function drawEnd(ctx: Ctx, end: End, points: Point[], w: number, unit: number, hand: Hand | null) {
+  if (end === 'none') return;
+  const [x, y] = points[points.length - 1];
+  ctx.save();
+  ctx.beginPath();
+  if (end === 'dot' || end === 'ring') {
+    const r = end === 'dot' ? 1.5 * unit + w * 1.5 : ringOf(w, unit);
+    if (hand) sketchEllipse(ctx, x - r, y - r, 2 * r, 2 * r, hand);
+    else ctx.arc(x, y, r, 0, Math.PI * 2);
+    end === 'dot' ? ctx.fill() : ctx.stroke();
+    ctx.restore();
     return;
   }
-  ctx.beginPath();
-  trace(ctx, [at(0.42), [x, y], at(-0.42), [x - n * 0.85 * Math.cos(a), y - n * 0.85 * Math.sin(a)]]);
-  ctx.fill();
-  ctx.lineWidth = w * 0.6;
-  ctx.stroke();
+  // The direction comes from a bit further back, so that the head of a bent arrow does not jump.
+  const sharp = end === 'sharp', n = sharp ? 6 * unit + w * 5.4 : 3.1 * unit + w * 4, wide = sharp ? 0.33 : 0.5, back = sharp ? 0.6 : 0.8;
+  const from = points.slice(0, -1).reverse().find((p) => Math.hypot(p[0] - x, p[1] - y) >= n * 0.8) ?? points[0];
+  const a = Math.atan2(y - from[1], x - from[0]), at = (d: number, l = n): Point => [x - l * Math.cos(a + d), y - l * Math.sin(a + d)];
+  if (hand && !sharp) {
+    sketchLine(ctx, [at(0.5), [x, y]], hand);
+    sketchLine(ctx, [at(-0.5), [x, y]], { ...hand, seed: hand.seed + 5 });
+    ctx.stroke();
+  } else {
+    if (sharp) ctx.lineJoin = 'miter';
+    trace(ctx, [at(wide), [x, y], at(-wide), at(0, n * back)]);
+    ctx.fill();
+    // Softens the corners; a sharp one keeps them.
+    ctx.lineWidth = sharp ? 0.01 : w * 0.6;
+    if (hand) {
+      ctx.lineWidth = w * 0.5;
+      for (const d of [wide, -wide]) sketchLine(ctx, [at(d), [x, y]], { ...hand, seed: hand.seed + 9 + d });
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawShape(ctx: Ctx, s: Shape, doc: Doc) {
   const [x, y, w, h] = boxOf(s), c = s.c ?? '#D43D2A', u = doc.unit, size = s.size ?? 16;
+  const hand: Hand | null = s.hand ? { seed: seedOf(s.id), rough: (s.rough ?? ROUGH) / 100, unit: u } : null;
   ctx.save();
   ctx.strokeStyle = ctx.fillStyle = c;
   ctx.lineWidth = s.w ?? 4;
   ctx.lineCap = ctx.lineJoin = 'round';
   switch (s.k) {
-    case 'line':
     case 'arrow': {
-      const p = curve(s);
-      let shaft = p;
-      if (s.k === 'arrow' && !s.hand) {
-        // The line ends inside the head, otherwise it would blunt the tip.
-        const end = p[p.length - 1], cut = 1.5 * u + (s.w ?? 4) * 2.2;
-        const kept = p.filter((q) => Math.hypot(q[0] - end[0], q[1] - end[1]) > cut), last = kept[kept.length - 1];
-        if (last) {
-          const d = Math.hypot(end[0] - last[0], end[1] - last[1]), k = (d - cut) / d;
-          shaft = [...kept, [last[0] + (end[0] - last[0]) * k, last[1] + (end[1] - last[1]) * k]];
-        }
-      }
+      const p = curve(s), lw = s.w ?? 4, [first, last] = s.ends ?? ['none', 'arrow'];
+      // A hand draws an open head, the line goes to its tip.
+      const cut = (e: End) => (hand && e === 'arrow' ? 0 : cutOf(e, lw, u));
+      const shaft = shortened([...shortened(p, cut(last))].reverse(), cut(first));
       ctx.beginPath();
-      if (s.hand) sketchLine(ctx, s.mid ? [p[0], p[8], p[16], p[24], p[32]] : p, seedOf(s.id), u);
-      else trace(ctx, shaft, false);
+      if (shaft.length > 1) hand ? sketchLine(ctx, shaft, hand) : trace(ctx, shaft, false);
       ctx.stroke();
-      if (s.k === 'arrow') drawArrowHead(ctx, s, p, u);
+      drawEnd(ctx, last, p, lw, u, hand && { ...hand, seed: hand.seed + 77 });
+      drawEnd(ctx, first, [...p].reverse(), lw, u, hand && { ...hand, seed: hand.seed + 177 });
       break;
     }
     case 'rect':
       ctx.beginPath();
-      if (s.hand) sketchRect(ctx, x, y, w, h, seedOf(s.id), u);
+      if (hand) sketchRect(ctx, x, y, w, h, hand);
       else {
         ctx.lineJoin = 'miter';
         roundRect(ctx, x, y, w, h, 3 * u);
@@ -231,7 +264,7 @@ function drawShape(ctx: Ctx, s: Shape, doc: Doc) {
       break;
     case 'ellipse':
       ctx.beginPath();
-      if (s.hand) sketchEllipse(ctx, x, y, w, h, seedOf(s.id), u);
+      if (hand) sketchEllipse(ctx, x, y, w, h, hand);
       else ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
       ctx.stroke();
       break;
@@ -316,7 +349,8 @@ function drawSpots(ctx: Ctx, spots: Shape[], doc: Doc) {
     const [a, b, c, d] = boxOf(s);
     ctx.beginPath();
     ctx.rect(x - 1, y - 1, w + 2, h + 2);
-    roundRect(ctx, a, b, c, d, 10 * doc.unit);
+    if (s.oval) ctx.ellipse(a + c / 2, b + d / 2, c / 2, d / 2, 0, 0, Math.PI * 2);
+    else roundRect(ctx, a, b, c, d, 10 * doc.unit);
     ctx.clip('evenodd');
   }
   ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
@@ -445,18 +479,24 @@ function drawVeil(ctx: Ctx, s: Shape, doc: Doc, assets: Assets) {
   const k = 4, [mid, m] = canvas(nw * k, nh * k), [few, f] = canvas(nw, nh);
   m.scale((nw * k) / w, (nh * k) / h);
   m.translate(-x, -y);
+  if (doc.paper) {
+    m.fillStyle = doc.paper;
+    m.fillRect(x, y, w, h);
+  }
   drawGround(m, doc, assets, k / block);
   f.drawImage(mid, 0, 0, nw, nh);
+  // On whole pixels of this sheet: half covered ones at its edge would let through what is under it.
+  const { a, d, e, f: g } = ctx.getTransform(), left = (Math.floor(a * x + e) - e) / a, top = (Math.floor(d * y + g) - g) / d;
+  const all: Rect = [left, top, (Math.ceil(a * (x + w) + e) - e) / a - left, (Math.ceil(d * (y + h) + g) - g) / d - top];
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(x, y, w, h);
-  ctx.clip();
+  // Where it is transparent, what is under it must not be seen (such a picture has a sheet of its own).
+  ctx.clearRect(...all);
   if (doc.paper) {
     ctx.fillStyle = doc.paper;
-    ctx.fillRect(x, y, w, h);
+    ctx.fillRect(...all);
   }
   ctx.imageSmoothingEnabled = s.mode !== 'mosaic';
-  ctx.drawImage(few, x, y, w, h);
+  ctx.drawImage(few, ...all);
   ctx.restore();
 }
 
@@ -473,13 +513,43 @@ function clipped(ctx: Ctx, clip: Rect | null | undefined, draw: () => void) {
 /** What the drawings are on: the original and the pictures put on it. */
 function drawGround(ctx: Ctx, doc: Doc, assets: Assets, scale: number) {
   clipped(ctx, doc.keep, () => assets.get(doc.base.asset)?.draw(ctx, [0, 0, doc.base.w, doc.base.h], scale));
-  for (const s of doc.shapes) if (s.k === 'img') clipped(ctx, s.clip, () => drawPicture(ctx, s, assets, doc.unit, scale));
+  for (const s of doc.shapes) {
+    if (s.k === 'img') clipped(ctx, s.clip, () => drawPicture(ctx, s, assets, doc.unit, scale));
+    if (s.k !== 'hole') continue;
+    ctx.clearRect(...corners(s));
+    if (doc.paper) {
+      ctx.fillStyle = doc.paper;
+      ctx.fillRect(...corners(s));
+    }
+  }
+}
+
+/** The drawings and pictures that are wholly in a part. */
+export const drawnIn = (doc: Doc, area: Rect) => doc.shapes.filter((s) => s.k !== 'spot' && s.k !== 'hole' && inside(boxOf(s), area));
+
+/**
+ * A part of the picture as it is seen: with its coverings, and with the drawings that are wholly in it. Those are listed too,
+ * because from then on they belong to the part.
+ */
+export function cutPart(doc: Doc, assets: Assets, area: Rect): { part: HTMLCanvasElement; taken: Shape[] } {
+  const [part, ctx] = canvas(area[2], area[3]), ground = (s: Shape) => s.k === 'img' || s.k === 'hole' || s.k === 'cover';
+  const taken = drawnIn(doc, area);
+  ctx.translate(-area[0], -area[1]);
+  if (doc.paper) {
+    ctx.fillStyle = doc.paper;
+    ctx.fillRect(...area);
+  }
+  // What was taken out of the middle is not seen, so it does not come along.
+  const shown = doc.cuts.map((c): Rect => (c.dir === 'h' ? [area[0], c.a, area[2], c.b - c.a] : [c.a, area[1], c.b - c.a, area[3]]));
+  drawContent(ctx, { ...doc, shapes: doc.shapes.filter((s) => ground(s) || taken.includes(s)) }, assets, 1);
+  for (const r of shown) ctx.clearRect(...r);
+  return { part, taken };
 }
 
 /** Coverings are above every picture but under the drawings, whatever the order they were made in. */
 export function drawOrder(doc: Doc): Shape[] {
   const rank = (s: Shape) => (s.k === 'img' ? 0 : s.k === 'cover' ? 1 : s.k === 'hi' ? 2 : s.k === 'spot' ? 3 : 4);
-  return [...doc.shapes].sort((a, b) => rank(a) - rank(b));
+  return doc.shapes.filter((s) => s.k !== 'hole').sort((a, b) => rank(a) - rank(b));
 }
 
 function drawContent(ctx: Ctx, doc: Doc, assets: Assets, scale: number) {
@@ -574,10 +644,11 @@ export function render(ctx: Ctx, doc: Doc, assets: Assets, view: View, l = layou
     ctx.fillRect(x, y, w, h);
   }
 
-  // The picture with its edges and frame goes on a sheet of its own if it has a shadow, because the shadow is of the whole.
+  // The picture with its edges and frame goes on a sheet of its own if it has a shadow, because the shadow is of the whole,
+  // and if it can be seen through: its empty parts must not wipe out the background.
   const reach = fx.shadow.on ? Math.min(400, Math.ceil((fx.shadow.blur * 2 + fx.shadow.dist) * u * z)) : 0;
   let c = ctx, sheet: HTMLCanvasElement | null = null;
-  if (fx.shadow.on) {
+  if (fx.shadow.on || !doc.paper) {
     [sheet, c] = canvas(W + 2 * reach, H + 2 * reach);
     c.translate(reach, reach);
   }
@@ -620,7 +691,7 @@ export function render(ctx: Ctx, doc: Doc, assets: Assets, view: View, l = layou
   draw('body');
   c.restore();
   if (sheet) {
-    setShadow(ctx, fx, u, z);
+    if (fx.shadow.on) setShadow(ctx, fx, u, z);
     ctx.drawImage(sheet, -reach, -reach);
   }
   ctx.restore();

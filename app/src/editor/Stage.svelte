@@ -5,6 +5,8 @@
     y: number;
     label: string;
     zone?: Zone | null;
+    /** Its size, if it is known: then it is shown where it will land. */
+    size?: { w: number; h: number };
   }
 </script>
 
@@ -12,7 +14,7 @@
   import { tick, untrack } from 'svelte';
   import { t } from '../lib/ui.svelte';
   import Icon from '../lib/Icon.svelte';
-  import { contentToOut, corners, layout, moveShape, outToContent, type Doc, type Point, type Rect, type Shape } from './doc';
+  import { bendOf, contentToOut, corners, intersect, landing, layout, moveShape, outToContent, withShapes, type Doc, type Point, type Rect, type Shape } from './doc';
   import { cursorOf, dragHandle, handles, hits, shapeAt, straightened, type Handle } from './hit';
   import { boxOf, bubblePad, FONT, inkOn, render } from './render';
   import type { Drawing, Editor } from './state.svelte';
@@ -30,9 +32,15 @@
   const l = $derived(ed.doc ? layout(ed.doc) : null);
   const one = $derived(1 / (ed.doc?.unit ?? 1));
   const fit = $derived(l ? Math.max(0.01, Math.min((W - 48) / l.outW, (H - 48) / l.outH, one)) : 1);
-  const z = $derived(zoom ?? fit);
+  /** While something is dragged the picture may grow: this point of it stays at this place of the screen, at the same size. */
+  let held = $state.raw<{ z: number; p: Point; s: Point } | null>(null);
+  const z = $derived(held?.z ?? zoom ?? fit);
   const at = $derived.by((): Point => {
     if (!l) return [0, 0];
+    if (held) {
+      const o = contentToOut(l, held.p);
+      return [held.s[0] - o[0] * z, held.s[1] - o[1] * z];
+    }
     const place = (size: number, room: number, p: number) => {
       const free = room - size;
       return free >= 48 || zoom === null ? free / 2 : Math.max(free - 24, Math.min(24, free / 2 + p));
@@ -76,9 +84,27 @@
       const ctx = c.getContext('2d')!;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, w, h);
+      squares(ctx, [-look.x * look.scale, -look.y * look.scale, lay.outW * look.scale, lay.outH * look.scale]);
       render(ctx, doc, assets, look, lay);
     });
   });
+
+  /** Under everything, so that what is transparent is seen to be. Only here, not in the saved picture. */
+  function squares(ctx: CanvasRenderingContext2D, [x, y, w, h]: Rect) {
+    const n = Math.round(8 * dpr), c = document.createElement('canvas'), g = c.getContext('2d')!;
+    c.width = c.height = 2 * n;
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 2 * n, 2 * n);
+    g.fillStyle = '#d4d6d8';
+    g.fillRect(0, 0, n, n);
+    g.fillRect(n, n, n, n);
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y));
+    ctx.fillStyle = ctx.createPattern(c, 'repeat')!;
+    // Not beyond the picture: half a pixel of it would be seen as an edge.
+    ctx.fillRect(0.5, 0.5, Math.max(0, w - 1), Math.max(0, h - 1));
+    ctx.restore();
+  }
 
   // ---- Where things are on the screen
 
@@ -101,10 +127,7 @@
     if (!box || !ed.doc) return null;
     const r = box.getBoundingClientRect(), x = clientX - r.left, y = clientY - r.top;
     if (x < 0 || y < 0 || x > W || y > H) return null;
-    const fx = (x - picture[0]) / picture[2], fy = (y - picture[1]) / picture[3];
-    const near: [Zone, number][] = [['l', fx], ['r', 1 - fx], ['t', fy], ['b', 1 - fy]];
-    const [zone, d] = near.reduce((a, b) => (b[1] < a[1] ? b : a));
-    return d < 0.2 ? zone : 'on';
+    return zones.find((q) => Math.abs(x - q.x) < 75 && Math.abs(y - q.y) < 22)?.zone ?? 'on';
   }
   export const contentAt = (clientX: number, clientY: number): Point => toPicture({ clientX, clientY });
 
@@ -141,20 +164,32 @@
 
   type Drag =
     | { kind: 'pan'; x: number; y: number }
-    | { kind: 'move'; from: Doc; shape: Shape; p: Point; moved: boolean }
-    | { kind: 'handle'; from: Doc; shape: Shape; h: Handle }
+    /** `base`: the document it is moved in, with the copy or the lifted part already in it. */
+    | { kind: 'move'; from: Doc; base: Doc; id: string; p: Point; moved: boolean }
+    | { kind: 'lift'; p: Point; leave: boolean }
+    | { kind: 'select'; p: Point }
+    | { kind: 'handle'; from: Doc; id: string; h: Handle }
     | { kind: 'draw'; from: Doc; shape: Shape; p: Point; x: number; y: number }
     | { kind: 'band'; p: Point };
   let drag: Drag | null = null;
 
-  const replace = (doc: Doc, s: Shape): Doc => ({ ...doc, shapes: doc.shapes.map((q) => (q.id === s.id ? s : q)) });
+  const change = (doc: Doc, id: string, f: (s: Shape) => Shape) => withShapes(doc, (all) => all.map((s) => (s.id === id ? f(s) : s)));
+  const hold = (p: Point) => (held = { z, p, s: toScreen(p) });
+  function letGo() {
+    if (!held || !l) return;
+    const [x, y] = at;
+    held = null;
+    // Zoomed in it stays where it is; otherwise all of it is fitted into the window again.
+    if (zoom !== null) pan = [x - (W - l.outW * z) / 2, y - (H - l.outH * z) / 2];
+  }
 
   /** The handles of the selected shape; the ones on the sides only where there is room for them. */
   const grips = $derived.by(() => {
     const s = ed.shape;
     if (!s || !l) return [];
     const [, , w, h] = screenBox(boxOf(s));
-    return handles(s).filter(([k]) => !(((k === 'n' || k === 's') && w < 44) || ((k === 'e' || k === 'w') && h < 44))).map(([h, p]) => ({ h, p: toScreen(p) }));
+    const long = Math.hypot(s.x2 - s.x1, s.y2 - s.y1) * z;
+    return handles(s).filter(([k]) => !((k === 'c1' || k === 'c2') && !s.bend && long < 60) && !(((k === 'n' || k === 's') && w < 44) || ((k === 'e' || k === 'w') && h < 44))).map(([h, p]) => ({ h, p: toScreen(p) }));
   });
 
   function handleAt(e: PointerEvent): Handle | null {
@@ -175,25 +210,37 @@
     }
     const p = toPicture(e), doc = ed.doc, tool = ed.tool, h = handleAt(e);
     if (h && ed.shape) {
-      drag = { kind: 'handle', from: doc, shape: ed.shape, h };
+      hold(p);
+      drag = { kind: 'handle', from: doc, id: ed.shape.id, h };
       return;
     }
     if (tool === 'crop' || tool === 'band') {
       drag = { kind: 'band', p };
       return;
     }
+    if (tool === 'select' && !(ed.shape && hits(ed.shape, p, slack))) {
+      ed.sel = null;
+      const a = ed.area;
+      if (a && p[0] >= a[0] && p[1] >= a[1] && p[0] <= a[0] + a[2] && p[1] <= a[1] + a[3]) drag = { kind: 'lift', p, leave: e.altKey };
+      else {
+        ed.area = null;
+        drag = { kind: 'select', p };
+      }
+      return;
+    }
     // The shape made just now can be moved without changing to another tool.
     const free = tool === 'cursor' || tool === 'size' || tool === 'fx';
     const under = free ? shapeAt(doc, p, slack) : ed.shape && hits(ed.shape, p, slack) ? ed.shape : tool === 'text' || tool === 'bubble' ? textAt(doc, p) : null;
     if (under) {
-      let s = under, from = doc;
-      ed.sel = s.id;
+      let id = under.id, base = doc;
       if (e.altKey) {
-        s = { ...s, id: `${s.id}c${Date.now().toString(36)}` };
-        ed.show({ ...doc, shapes: [...doc.shapes, s] });
-        ed.sel = s.id;
+        id = `${id}c${Date.now().toString(36)}`;
+        base = { ...doc, shapes: [...doc.shapes, { ...under, id }] };
+        ed.show(base);
       }
-      drag = { kind: 'move', from, shape: s, p, moved: e.altKey };
+      ed.sel = id;
+      hold(p);
+      drag = { kind: 'move', from: doc, base, id, p, moved: e.altKey };
       return;
     }
     ed.sel = null;
@@ -237,7 +284,8 @@
     const g = drag;
     if (!g) {
       const h = handleAt(e), p = toPicture(e), free = ['cursor', 'size', 'fx'].includes(ed.tool);
-      cursor = panKey ? 'grab' : h ? cursorOf(h) : (free ? shapeAt(ed.doc, p, slack) : ed.shape && hits(ed.shape, p, slack)) ? 'move'
+      const a = ed.area, on = !!a && p[0] >= a[0] && p[1] >= a[1] && p[0] <= a[0] + a[2] && p[1] <= a[1] + a[3];
+      cursor = panKey ? 'grab' : h ? cursorOf(h) : on ? 'move' : (free ? shapeAt(ed.doc, p, slack) : ed.shape && hits(ed.shape, p, slack)) ? 'move'
         : free ? (zoom === null ? 'default' : 'grab') : ed.tool === 'text' ? 'text' : 'crosshair';
       return;
     }
@@ -248,25 +296,46 @@
       return;
     }
     const p = toPicture(e);
+    if (g.kind === 'lift') {
+      if (Math.hypot(p[0] - g.p[0], p[1] - g.p[1]) * z < 3) return;
+      const from = ed.doc, r = ed.lift(g.leave);
+      if (!r) return;
+      hold(g.p);
+      ed.show(r.doc);
+      ed.sel = r.id;
+      drag = { kind: 'move', from, base: r.doc, id: r.id, p: g.p, moved: true };
+      return onmove(e);
+    }
     if (g.kind === 'move') {
       let dx = p[0] - g.p[0], dy = p[1] - g.p[1];
       if (!g.moved && Math.hypot(dx, dy) * z < 3) return;
       g.moved = true;
       if (e.shiftKey) Math.abs(dx) > Math.abs(dy) ? (dy = 0) : (dx = 0);
-      ed.show(replace(ed.doc, moveShape(g.shape, dx, dy)));
-    } else if (g.kind === 'handle') ed.show(replace(ed.doc, dragHandle(g.shape, g.h, p, e.shiftKey)));
+      ed.show(change(g.base, g.id, (s) => moveShape(s, dx, dy)));
+    } else if (g.kind === 'handle') ed.show(change(g.from, g.id, (s) => dragHandle(s, g.h, p, e.shiftKey)));
     else if (g.kind === 'draw') draw(e);
     else {
-      const [x, y, w, h] = ed.doc.rect, r = corners({ x1: g.p[0], y1: g.p[1], x2: p[0], y2: p[1] });
-      if (ed.tool === 'crop') band = r;
+      const [x, y, w, h] = ed.doc.rect, q = g.kind === 'select' && e.shiftKey ? straightened('rect', g.p, p) : p, r = corners({ x1: g.p[0], y1: g.p[1], x2: q[0], y2: q[1] });
+      if (g.kind === 'select') ed.area = whole(intersect(r, ed.doc.rect));
+      else if (ed.tool === 'crop') band = r;
       else band = ed.bandDir === 'h' ? [x, r[1], w, r[3]] : [r[0], y, r[2], h];
     }
+  }
+
+  /** Whole pixels, so that a part cut out stays sharp. */
+  function whole(r: Rect | null): Rect | null {
+    if (!r) return null;
+    const x = Math.round(r[0]), y = Math.round(r[1]), w = Math.round(r[0] + r[2]) - x, h = Math.round(r[1] + r[3]) - y;
+    return w > 0 && h > 0 ? [x, y, w, h] : null;
   }
 
   function up(e: PointerEvent) {
     const g = drag;
     drag = null;
+    if (g?.kind === 'move' || g?.kind === 'handle') letGo();
     if (!g || !ed.doc) return;
+    // A click inside the selected part, or one that is hardly larger than a click, selects nothing.
+    if (g.kind === 'lift' || (g.kind === 'select' && ed.area && Math.min(ed.area[2], ed.area[3]) * z < 4)) ed.area = null;
     if (g.kind === 'move' || g.kind === 'handle') ed.settle(g.from);
     if (g.kind === 'band' && band) {
       const b = band;
@@ -294,7 +363,8 @@
 
   function cancel() {
     if (drag && 'from' in drag) ed.show(drag.from);
-    drag = null;
+    if (drag?.kind === 'select') ed.area = null;
+    drag = held = null;
     band = null;
   }
 
@@ -322,14 +392,17 @@
   const marks = $derived.by(() => {
     const s = ed.shape;
     if (!s || !l) return null;
-    return { box: screenBox(boxOf(s)), frame: !['arrow', 'line'].includes(s.k) };
+    return { box: screenBox(boxOf(s)), frame: s.k !== 'arrow', bend: s.bend && [[s.x1, s.y1], ...bendOf(s), [s.x2, s.y2]].map((p) => toScreen(p as Point).join(' ')).join('L') };
   });
   const b = $derived(band && screenBox(band));
+  const chosen = $derived(ed.area && screenBox(ed.area));
+  /** The places to drop a picture beside this one; anywhere else it stays where it is dropped. */
   const zones = $derived.by(() => {
-    const [x, y, w, h] = picture, g = 0.2;
-    return ([['l', x, y, w * g, h], ['r', x + w * (1 - g), y, w * g, h], ['t', x, y, w, h * g], ['b', x, y + h * (1 - g), w, h * g], ['on', x + w * g, y + h * g, w * (1 - 2 * g), h * (1 - 2 * g)]] as [Zone, number, number, number, number][]);
+    const [x, y, w, h] = picture, near = (v: number, room: number, edge: number) => Math.max(edge, Math.min(room - edge, v)), mx = near(x + w / 2, W, 80), my = near(y + h / 2, H, 60);
+    return ([['l', x, my], ['r', x + w, my], ['t', mx, y], ['b', mx, y + h]] as [Zone, number, number][]).map(([zone, a, c]) => ({ zone, x: near(a, W, 80), y: near(c, H, 24) }));
   });
-  const zoneNames = { l: 'zoneL', r: 'zoneR', t: 'zoneT', b: 'zoneB', on: 'zoneOn' } as const;
+  const landed = $derived(dragged?.size && dragged.zone && ed.doc && box ? screenBox(landing(ed.doc, dragged.size, dragged.zone, toPicture({ clientX: dragged.x, clientY: dragged.y }))) : null);
+  const zoneNames = { l: 'zoneL', r: 'zoneR', t: 'zoneT', b: 'zoneB' } as const;
 
   $effect(() => {
     ed.tool;
@@ -353,10 +426,16 @@
           <rect class="out" x={b[0]} y={b[1]} width={b[2]} height={b[3]} />
         {/if}
       {/if}
+      {#if chosen && !dragged}
+        <rect class="under" x={chosen[0]} y={chosen[1]} width={chosen[2]} height={chosen[3]} />
+        <rect class="part" x={chosen[0]} y={chosen[1]} width={chosen[2]} height={chosen[3]} />
+      {/if}
+      {#if landed}<rect class="land" x={landed[0]} y={landed[1]} width={landed[2]} height={landed[3]} rx="2" />{/if}
       {#if marks && !dragged}
+        {#if marks.bend}<path class="under" d="M{marks.bend}" /><path class="bend" d="M{marks.bend}" />{/if}
         {#if marks.frame}<rect class="sel" x={marks.box[0] - 3} y={marks.box[1] - 3} width={marks.box[2] + 6} height={marks.box[3] + 6} rx="2" />{/if}
         {#if !ed.writing}
-          {#each grips as h (h.h)}<circle class={{ soft: h.h === 'mid' }} cx={h.p[0]} cy={h.p[1]} r="5.5" />{/each}
+          {#each grips as h (h.h)}<circle class={{ soft: h.h === 'c1' || h.h === 'c2' }} cx={h.p[0]} cy={h.p[1]} r="5.5" />{/each}
         {/if}
       {/if}
     </svg>
@@ -375,8 +454,8 @@
     {/if}
     {#if dragged}
       <div class="zones" aria-hidden="true">
-        {#each zones as [zone, x, y, w, h] (zone)}
-          <div class={["zone", dragged.zone === zone && "on"]} style="left: {x + 4}px; top: {y + 4}px; width: {w - 8}px; height: {h - 8}px"><span>{t(zoneNames[zone])}</span></div>
+        {#each zones as { zone, x, y } (zone)}
+          <div class={["zone", dragged.zone === zone && "on"]} style="left: {x}px; top: {y}px">{t(zoneNames[zone as keyof typeof zoneNames])}</div>
         {/each}
       </div>
     {/if}
@@ -420,6 +499,39 @@
     stroke-width: 1.5;
     stroke-dasharray: 4 3;
   }
+  .under {
+    fill: none;
+    stroke: #ffffff;
+    stroke-width: 1.5;
+  }
+  .part {
+    fill: rgba(37, 99, 235, 0.08);
+    stroke: #26282b;
+    stroke-width: 1.5;
+    stroke-dasharray: 5 5;
+    animation: march 0.6s linear infinite;
+  }
+  @keyframes march {
+    to {
+      stroke-dashoffset: -10;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .part {
+      animation: none;
+    }
+  }
+  .bend {
+    fill: none;
+    stroke: #2563eb;
+    stroke-width: 1.5;
+    stroke-dasharray: 4 4;
+  }
+  .land {
+    fill: rgba(37, 99, 235, 0.14);
+    stroke: #2563eb;
+    stroke-width: 2;
+  }
   .edge {
     fill: none;
     stroke: #ffffff;
@@ -457,31 +569,20 @@
   }
   .zone {
     position: absolute;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 2px dashed rgba(37, 99, 235, 0.55);
-    border-radius: 8px;
-    pointer-events: none;
-  }
-  .zone span {
-    display: none;
-    padding: 5px 10px;
-    border-radius: 8px;
-    background: #2563eb;
-    color: #ffffff;
+    padding: 6px 12px;
+    border: 1.5px solid #2563eb;
+    border-radius: 9px;
+    transform: translate(-50%, -50%);
+    background: #ffffff;
+    color: #1d4fd7;
     font-size: 13px;
     font-weight: 600;
     white-space: nowrap;
+    pointer-events: none;
   }
   .zone.on {
-    z-index: 1;
-    border-style: solid;
-    border-color: #2563eb;
-    background: rgba(37, 99, 235, 0.22);
-  }
-  .zone.on span {
-    display: block;
+    background: #2563eb;
+    color: #ffffff;
   }
   .empty {
     position: absolute;
