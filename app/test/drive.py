@@ -303,6 +303,7 @@ def main():
             app.shot("main", "settings-dark")
             check("settings are saved")
         finally:
+            neighbour.close()
             app.p.stdin.close()
             try:
                 app.p.wait(10)
