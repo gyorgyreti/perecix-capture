@@ -193,6 +193,15 @@ async function main() {
     await until('the picture once more', () => run(a.s, '!!document.querySelector("main canvas")?.width && !document.querySelector(".toast.bad")'));
     ok('a selected part is cut out and moved');
 
+    // A spotlight darkens the picture, but not a place where nothing is.
+    const seen = (x, y) => run(a.s, `(() => { const c = document.querySelector("main canvas"), k = c.width / c.getBoundingClientRect().width; return [...c.getContext('2d').getImageData((c.width / 2) + ${x} * k, (c.height / 2) + ${y} * k, 1, 1).data].slice(0, 3); })()`);
+    const light = await seen(60, -60);
+    await run(a.s, `[...document.querySelectorAll('.tools button')].find((b) => b.textContent === 'Spotlight').click()`);
+    await drag([-60, 40], [-20, 70]);
+    await until('the darker picture', async () => (await seen(60, -60))[0] < light[0] * 0.7, 3000);
+    assert.ok(Math.min(...(await seen(-45, -45))) > 200, `the empty part is clean: ${await seen(-45, -45)}`);
+    ok('a spotlight leaves the empty part clean');
+
     // Printing: only the pages get on the paper, not the editor around them.
     await run(a.s, 'globalThis.printed = 0; window.print = () => printed++; document.dispatchEvent(new KeyboardEvent("keydown", { key: "p", code: "KeyP", ctrlKey: true, metaKey: navigator.platform.startsWith("Mac"), bubbles: true })) || true');
     await until('the printing', () => run(a.s, 'printed === 1'));
