@@ -56,7 +56,7 @@ jobs:
       - run: npm ci
         working-directory: app
       - name: Check and tests of the interface
-      - run: python3 ../.github/scripts/version.py && npm run check && npm test
+        run: python3 ../.github/scripts/version.py && npm run check && npm test
         working-directory: app
       - name: The extension in Chrome
         working-directory: app
