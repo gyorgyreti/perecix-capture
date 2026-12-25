@@ -1,26 +1,26 @@
 // The editor's state: the document with its history, the chosen tool and its settings, and saving.
 
 import {
-  assetsOf, corners, crop, intersect, makeFx, moveShape, newId, nextStep, place, readDoc, savedSize, STYLES, takeOut, turn, uncrop,
-  type CoverMode, type Doc, type Fx, type Point, type Rect, type Shape, type Zone,
+  assetsOf, contentToOut, corners, crop, hasEmpty, intersect, layout, makeFx, moveShape, newId, nextStep, place, readDoc, readShape, ROUGH, savedSize,
+  takeOut, turn, uncrop, withShapes, type CoverMode, type Doc, type End, type Fx, type Point, type Rect, type Shape, type Zone,
 } from './doc';
 import { a4Pages, blobOf, makeFile, thumbnail, type Format, type Notes, type PdfKind } from './export';
 import type { Host, Item, Settings } from './host';
-import { Asset, renderSaved, turned, type Assets } from './render';
+import { Asset, cutPart, drawnIn, renderSaved, turned, type Assets } from './render';
 import { t, ui } from '../lib/ui.svelte';
 
-export const DRAWING = ['arrow', 'line', 'rect', 'ellipse', 'text', 'bubble', 'step', 'stamp', 'hi', 'pen', 'spot', 'cover'] as const;
+export const DRAWING = ['arrow', 'rect', 'ellipse', 'text', 'bubble', 'step', 'stamp', 'hi', 'pen', 'spot', 'cover'] as const;
 export type Drawing = (typeof DRAWING)[number];
-export type Tool = 'cursor' | Drawing | 'crop' | 'band' | 'size' | 'fx';
+export type Tool = 'cursor' | 'select' | Drawing | 'crop' | 'band' | 'size' | 'fx';
 
 export const WIDTHS = [2.5, 4, 7];
 export const TEXT_SIZES = [14, 20, 30];
 export const STEP_SIZES = [12, 15, 21];
 const MARK = 'perecix-capture-shape:';
 
-export const isColored = (k: string) => ['arrow', 'line', 'rect', 'ellipse', 'text', 'bubble', 'step', 'hi', 'pen'].includes(k);
-export const hasWidth = (k: string) => ['arrow', 'line', 'rect', 'ellipse', 'pen'].includes(k);
-export const canBeHand = (k: string) => ['arrow', 'line', 'rect', 'ellipse'].includes(k);
+export const isColored = (k: string) => ['arrow', 'rect', 'ellipse', 'text', 'bubble', 'step', 'hi', 'pen'].includes(k);
+export const hasWidth = (k: string) => ['arrow', 'rect', 'ellipse', 'pen'].includes(k);
+export const canBeHand = (k: string) => ['arrow', 'rect', 'ellipse'].includes(k);
 
 export async function toAsset(blob: Blob): Promise<Asset> {
   return new Asset(await createImageBitmap(blob));
@@ -37,11 +37,16 @@ export class Editor {
   width = $state(1);
   size = $state(1);
   hand = $state(false);
+  rough = $state(ROUGH);
+  ends = $state.raw<[End, End]>(['none', 'arrow']);
+  oval = $state(false);
+  /** The selected part of the picture. */
+  area = $state.raw<Rect | null>(null);
   cover = $state<CoverMode>('solid');
   stamp = $state('check');
   bandDir = $state<'h' | 'v'>('h');
   recent = $state.raw<Item[]>([]);
-  settings = $state.raw<Settings>({ format: 'png', pdfNotes: false, styles: [] });
+  settings = $state.raw<Settings>({ format: 'png', pdfNotes: false });
   /** A short message at the bottom. */
   note = $state<{ text: string; bad?: boolean } | null>(null);
   busy = $state(false);
@@ -58,6 +63,8 @@ export class Editor {
   private timer = 0;
   private saving: Promise<void> = Promise.resolve();
   private dirty = false;
+  /** Pictures that are still being written into a file. */
+  private making: Promise<unknown> = Promise.resolve();
   private clip: string | null = null;
   private noteTimer = 0;
 
@@ -98,12 +105,15 @@ export class Editor {
       const assets: Assets = new Map();
       for (const [key, blob] of o.assets) assets.set(key, await toAsset(blob));
       if (!assets.has(doc.base.asset)) throw new Error('the original is missing');
+      // A picture with transparent parts stays so, unless paper was put under it.
+      if (doc.paper === '#ffffff' && !hasEmpty(doc) && assets.get(doc.base.asset)!.clear) doc.paper = '';
       this.assets = assets;
       this.blobs = o.assets;
       this.stored = new Set(o.assets.keys());
+      this.making = Promise.resolve();
       this.past = [];
       this.future = [];
-      this.sel = this.writing = null;
+      this.sel = this.writing = this.area = null;
       if (this.tool !== 'fx') this.tool = 'cursor';
       this.doc = doc;
       this.item = { id: o.id, name: o.name, at: o.at, w: o.w, h: o.h, app: o.app, title: o.title, url: o.url };
@@ -165,6 +175,7 @@ export class Editor {
 
   undo() {
     this.stopWriting();
+    this.area = null;
     const d = this.past.pop();
     if (!d || !this.doc) return;
     this.future.push(this.doc);
@@ -191,6 +202,7 @@ export class Editor {
     const doc = this.doc, item = this.item, { assets, blobs, stored } = this, used = new Set(assetsOf(doc));
     this.saving = this.saving.then(async () => {
       try {
+        await this.making;
         const fresh = new Map([...blobs].filter(([k]) => used.has(k) && !stored.has(k)));
         await this.host.store(item.id, doc, fresh, await thumbnail(doc, assets), savedSize(doc));
         // What this document does not use is not in the file any more; after an undo it has to be sent again.
@@ -209,7 +221,10 @@ export class Editor {
   // ---- Shapes
 
   update(id: string, change: Partial<Shape>, tag = '') {
-    if (this.doc) this.change({ ...this.doc, shapes: this.doc.shapes.map((s) => (s.id === id ? { ...s, ...change } : s)) }, tag && `${id}${tag}`);
+    this.reshape(id, (s) => ({ ...s, ...change }), tag);
+  }
+  reshape(id: string, f: (s: Shape) => Shape, tag = '') {
+    if (this.doc) this.change(withShapes(this.doc, (l) => l.map((s) => (s.id === id ? f(s) : s))), tag && `${id}${tag}`);
   }
 
   colorOf = (k: string) => this.color[k] ?? this.color.all ?? '#D43D2A';
@@ -219,7 +234,9 @@ export class Editor {
     const u = this.doc!.unit, s: Shape = { id: newId(), k, x1: x, y1: y, x2: x, y2: y };
     if (isColored(k)) s.c = this.colorOf(k);
     if (hasWidth(k)) s.w = WIDTHS[this.width] * u;
-    if (canBeHand(k) && this.hand) s.hand = true;
+    if (canBeHand(k) && this.hand) Object.assign(s, { hand: true, rough: this.rough });
+    if (k === 'arrow') s.ends = this.ends;
+    if (k === 'spot' && this.oval) s.oval = true;
     if (k === 'pen') s.pts = [[x, y]];
     if (k === 'text' || k === 'bubble') { s.t = ''; s.size = TEXT_SIZES[this.size] * u; }
     if (k === 'step') { s.t = nextStep(this.doc!); s.size = STEP_SIZES[this.size] * u; }
@@ -247,7 +264,22 @@ export class Editor {
   setHand(on: boolean) {
     this.hand = on;
     const s = this.shape;
-    if (s && canBeHand(s.k)) this.update(s.id, { hand: on });
+    if (s && canBeHand(s.k)) this.update(s.id, { hand: on, rough: s.rough ?? this.rough });
+  }
+  setRough(rough: number) {
+    this.rough = rough;
+    const s = this.shape;
+    if (s && canBeHand(s.k)) this.update(s.id, { rough }, 'rough');
+  }
+  setEnd(i: 0 | 1, end: End) {
+    const s = this.shape, [a, b] = (s?.k === 'arrow' && s.ends) || this.ends;
+    this.ends = i ? [a, end] : [end, b];
+    if (s?.k === 'arrow') this.update(s.id, { ends: this.ends });
+  }
+  setOval(oval: boolean) {
+    this.oval = oval;
+    const s = this.shape;
+    if (s?.k === 'spot') this.update(s.id, { oval });
   }
   setCover(mode: CoverMode) {
     this.cover = mode;
@@ -263,7 +295,7 @@ export class Editor {
   pick(tool: Tool) {
     this.stopWriting();
     this.tool = tool;
-    this.sel = null;
+    this.sel = this.area = null;
   }
 
   stopWriting() {
@@ -280,14 +312,14 @@ export class Editor {
   remove() {
     if (!this.doc || !this.sel) return;
     this.writing = null;
-    this.change({ ...this.doc, shapes: this.doc.shapes.filter((s) => s.id !== this.sel) });
+    this.change(withShapes(this.doc, (l) => l.filter((s) => s.id !== this.sel)));
     this.sel = null;
   }
 
   private addCopy(s: Shape) {
     const d = 14 * this.doc!.unit, copy = moveShape({ ...s, id: newId() }, d, d);
     if (s.k === 'step') copy.t = nextStep(this.doc!);
-    this.change({ ...this.doc!, shapes: [...this.doc!.shapes, copy] });
+    this.change(withShapes(this.doc!, (l) => [...l, copy]));
     this.sel = copy.id;
     return copy;
   }
@@ -304,7 +336,7 @@ export class Editor {
     const mark = text?.startsWith(MARK) ? text : !picture && !text ? this.clip : null;
     if (mark && this.doc) {
       try {
-        const s = JSON.parse(mark.slice(MARK.length)) as Shape;
+        const s = readShape(JSON.parse(mark.slice(MARK.length)));
         if (s.pic && !this.assets.has(s.pic)) return;
         // The next paste goes a bit further.
         const copy = this.addCopy(s);
@@ -318,6 +350,54 @@ export class Editor {
       if (this.doc) await this.putBlob(picture, 'on');
       else await this.openFile(picture, '');
     }
+  }
+
+  // ---- The selected part of the picture
+
+  /** What is left when a part is taken out: nothing is there any more, neither the drawings that were wholly in it. */
+  private without(area: Rect, taken: Shape[]): Doc {
+    const [x1, y1, w, h] = area, hole: Shape = { id: newId(), k: 'hole', x1, y1, x2: x1 + w, y2: y1 + h };
+    return withShapes(this.doc!, (l) => [...l.filter((s) => !taken.some((q) => q.id === s.id)), hole]);
+  }
+  /** Makes the selected part a picture that can be moved; `leave`: a copy of it, the original stays too. Not a step of the history yet. */
+  lift(leave: boolean): { doc: Doc; id: string } | null {
+    if (!this.doc || !this.area) return null;
+    const area = this.area, { part, taken } = cutPart(this.doc, this.assets, area), key = newId(), id = newId(), [x1, y1, w, h] = area, { blobs } = this;
+    this.assets.set(key, new Asset(part));
+    this.making = Promise.all([this.making, blobOf(part, 'image/png').then((b) => blobs.set(key, b))]);
+    const doc = leave ? this.doc : this.without(area, taken), piece: Shape = { id, k: 'img', pic: key, fx: makeFx(), x1, y1, x2: x1 + w, y2: y1 + h };
+    this.area = null;
+    return { id, doc: withShapes(doc, (l) => [...l, piece]) };
+  }
+  erase() {
+    if (!this.doc || !this.area) return;
+    this.change(this.without(this.area, drawnIn(this.doc, this.area)));
+    this.area = null;
+  }
+  fillHoles() {
+    if (this.doc) this.change({ ...this.doc, shapes: this.doc.shapes.filter((s) => s.k !== 'hole') });
+  }
+  selectAll() {
+    if (!this.doc) return;
+    this.pick('select');
+    this.area = this.doc.rect;
+  }
+  /** Exactly what is seen there, with the drawings and effects. */
+  copyArea() {
+    return this.work(async () => {
+      const doc = this.doc!, area = this.area, l = layout(doc);
+      if (!area) return;
+      const k = doc.scale, a = contentToOut(l, [area[0], area[1]]), b = contentToOut(l, [area[0] + area[2], area[1] + area[3]]);
+      const x = Math.round(a[0] * k), y = Math.round(a[1] * k);
+      await this.host.copy(await blobOf(renderSaved(doc, this.assets, [x, y, Math.max(1, Math.round(b[0] * k) - x), Math.max(1, Math.round(b[1] * k) - y)]), 'image/png'));
+      return t('copied');
+    });
+  }
+  async cutArea() {
+    const area = this.area;
+    await this.copyArea();
+    // Only if it is really on the clipboard.
+    if (area && this.area === area && !this.note?.bad) this.erase();
   }
 
   // ---- Another picture on this one, or beside it
@@ -359,6 +439,7 @@ export class Editor {
 
   crop(area: Rect) {
     if (this.doc) this.change(crop(this.doc, area));
+    this.area = null;
   }
   uncrop() {
     if (this.doc) this.change(uncrop(this.doc));
@@ -391,29 +472,7 @@ export class Editor {
     if (!this.doc) return;
     const fx = { ...this.fx, [k]: { ...this.fx[k], ...change } }, tag = `fx-${k}-${Object.keys(change).join()}`;
     if (this.shape?.k === 'img') this.update(this.shape.id, { fx }, tag);
-    else this.change({ ...this.doc, fx, style: undefined }, tag);
-  }
-  setStyle(name: string, fx: Fx) {
-    if (!this.doc) return;
-    if (this.shape?.k === 'img') this.update(this.shape.id, { fx });
-    else this.change({ ...this.doc, fx, style: name });
-  }
-  ready(key: string): Fx {
-    return makeFx(structuredClone(STYLES.find((s) => s[0] === key)?.[1] ?? {}));
-  }
-  async keepStyle() {
-    const taken = this.settings.styles.map((s) => s.name);
-    let n = 1;
-    while (taken.includes(`${t('ownStyle')} ${n}`)) n++;
-    const name = `${t('ownStyle')} ${n}`, styles = [...this.settings.styles, { name, fx: structuredClone(this.doc!.fx) }];
-    this.settings = { ...this.settings, styles };
-    this.doc = { ...this.doc!, style: name };
-    await this.host.keep({ styles });
-  }
-  async dropStyle(name: string) {
-    const styles = this.settings.styles.filter((s) => s.name !== name);
-    this.settings = { ...this.settings, styles };
-    await this.host.keep({ styles });
+    else this.change({ ...this.doc, fx }, tag);
   }
 
   // ---- Files

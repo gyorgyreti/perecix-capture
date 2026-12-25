@@ -1,7 +1,7 @@
 // What the editor needs from the program it runs in: the desktop app (src/lib/app-host.ts) or the Chrome extension
 // (extension/host.ts). The editor itself knows neither.
 
-import type { Doc, Fx } from './doc';
+import type { Doc } from './doc';
 import type { Format, PdfKind } from './export';
 
 export interface Item {
@@ -25,8 +25,6 @@ export interface Opened extends Item {
 export interface Settings {
   format: Format;
   pdfNotes: boolean;
-  /** Own styles. */
-  styles: { name: string; fx: Fx }[];
 }
 
 export interface Host {

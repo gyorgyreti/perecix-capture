@@ -5,6 +5,7 @@
   import { t } from '../lib/ui.svelte';
   import { moveShape } from './doc';
   import type { Host, Item } from './host';
+  import Roll from './Roll.svelte';
   import Side from './Side.svelte';
   import Stage, { type Dragged } from './Stage.svelte';
   import { Editor, type Tool } from './state.svelte';
@@ -17,8 +18,8 @@
   let menuBox = $state<HTMLDivElement>();
 
   const groups: Tool[][] = [
-    ['cursor'],
-    ['arrow', 'line', 'rect', 'ellipse', 'text', 'bubble', 'step', 'stamp', 'hi', 'pen', 'spot', 'cover'],
+    ['cursor', 'select'],
+    ['arrow', 'rect', 'ellipse', 'text', 'bubble', 'step', 'stamp', 'hi', 'pen', 'spot', 'cover'],
     ['crop', 'band', 'size', 'fx'],
   ];
   const mac = navigator.platform.startsWith('Mac');
@@ -51,8 +52,9 @@
         s: () => ed.save(undefined, e.shiftKey),
         p: () => ed.print(),
         d: () => ed.duplicate(),
-        c: () => (ed.shape ? ed.copyShape() : ed.copy()),
-        x: () => ed.shape && (ed.copyShape(), ed.remove()),
+        c: () => (ed.area ? ed.copyArea() : ed.shape ? ed.copyShape() : ed.copy()),
+        x: () => (ed.area ? ed.cutArea() : ed.shape && (ed.copyShape(), ed.remove())),
+        a: () => ed.selectAll(),
         '0': () => stage?.setZoom(null),
         '1': () => stage?.actual(),
         '+': () => stage?.step(1),
@@ -72,17 +74,17 @@
     if (k === ' ' && !(e.target as HTMLElement).closest('button')) {
       e.preventDefault();
       panKey = true;
-    } else if (k === 'escape') ed.sel ? (ed.sel = null) : ed.pick('cursor');
-    else if ((k === 'delete' || k === 'backspace') && ed.shape) {
+    } else if (k === 'escape') ed.sel || ed.area ? (ed.sel = ed.area = null) : ed.pick('cursor');
+    else if ((k === 'delete' || k === 'backspace') && (ed.shape || ed.area)) {
       e.preventDefault();
-      ed.remove();
+      ed.area ? ed.erase() : ed.remove();
     } else if (k === 'enter' && ed.shape && ['text', 'bubble'].includes(ed.shape.k) && !(e.target as HTMLElement).closest('button')) {
       e.preventDefault();
       stage?.write(ed.shape.id);
     } else if (k.startsWith('arrow') && ed.shape && ed.doc && (e.target as HTMLElement).tagName !== 'INPUT') {
       e.preventDefault();
       const n = (e.shiftKey ? 10 : 1) * ed.doc.unit, d = { arrowleft: [-n, 0], arrowright: [n, 0], arrowup: [0, -n], arrowdown: [0, n] }[k];
-      if (d) ed.update(ed.shape.id, moveShape(ed.shape, d[0], d[1]), 'nudge');
+      if (d) ed.reshape(ed.shape.id, (s) => moveShape(s, d[0], d[1]), 'nudge');
     }
   }
 
@@ -95,7 +97,7 @@
 
   // ---- Files dragged in, and the pictures of the strip
 
-  const place = (x: number, y: number, label: string) => (dragged = { x, y, label, zone: stage?.zoneAt(x, y) });
+  const place = (x: number, y: number, label: string, size?: Dragged['size']) => (dragged = { x, y, label, size, zone: stage?.zoneAt(x, y) });
   function over(e: DragEvent) {
     if (!e.dataTransfer?.types.includes('Files')) return;
     e.preventDefault();
@@ -156,12 +158,12 @@
     </div>
   </header>
   <div class="body">
-    <div class="tools" role="toolbar" aria-label={t('tools')} aria-orientation="vertical">
+    <Roll><div class="tools" role="toolbar" aria-label={t('tools')} aria-orientation="vertical">
       {#each groups as g, i (i)}
         {#if i}<hr />{/if}
         {#each g as k (k)}<button type="button" aria-pressed={ed.tool === k} disabled={!ed.doc} onclick={() => ed.pick(k)}><Icon name={k} size={18} />{t(k)}</button>{/each}
       {/each}
-    </div>
+    </div></Roll>
     <div class="middle">
       <main>
         <Stage bind:this={stage} {ed} {dragged} {panKey} />
@@ -175,11 +177,11 @@
         {/if}
         {#if ed.note}<div class={["note", ed.note.bad && "bad"]} role="status">{ed.note.text}</div>{/if}
       </main>
-      <Strip {ed} onmove={(item, x, y) => place(x, y, host.thumb(item))} ondrop={dropItem} choose={() => files?.click()} />
+      <Strip {ed} onmove={(item, x, y) => place(x, y, host.thumb(item), item)} ondrop={dropItem} choose={() => files?.click()} />
     </div>
-    <aside aria-label={t('toolSettings')}>
+    <Roll><aside aria-label={t('toolSettings')}>
       {#if ed.doc}<Side {ed} write={(s) => stage?.write(s)} />{/if}
-    </aside>
+    </aside></Roll>
   </div>
   <input bind:this={files} type="file" accept="image/*" hidden onchange={chosen} />
   {#if dragged?.label}<img class="ghost" src={dragged.label} alt="" style="left: {dragged.x + 10}px; top: {dragged.y + 10}px" />{/if}
@@ -274,8 +276,7 @@
   }
   .tools {
     width: 92px;
-    flex: none;
-    overflow-y: auto;
+    min-height: 100%;
     padding: 8px 0;
     display: flex;
     flex-direction: column;
@@ -299,6 +300,16 @@
     gap: 1px;
     font-size: 11.5px;
     line-height: 1.2;
+  }
+  /* On a lower window everything still fits; on an even lower one it can be scrolled, and Roll shows that. */
+  @media (max-height: 840px) {
+    .tools button {
+      height: 36px;
+      font-size: 11px;
+    }
+    .tools {
+      padding: 4px 0;
+    }
   }
   .tools button:hover:enabled {
     background: var(--surface-2);
@@ -331,8 +342,7 @@
   }
   aside {
     width: 236px;
-    flex: none;
-    overflow-y: auto;
+    min-height: 100%;
     padding: 18px 16px;
     display: flex;
     flex-direction: column;

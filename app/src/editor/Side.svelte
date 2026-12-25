@@ -3,8 +3,9 @@
   import Icon from '../lib/Icon.svelte';
   import type { Key } from '../lib/messages';
   import { t } from '../lib/ui.svelte';
-  import { addSpace, isCropped, savedSize, STAMPS } from './doc';
+  import { addSpace, ENDS, hasEmpty, hasHoles, isCropped, savedSize, STAMPS, type End } from './doc';
   import EdgeShape from './EdgeShape.svelte';
+  import Slider from './Slider.svelte';
   import Effects from './Effects.svelte';
   import { drawStamp } from './render';
   import { canBeHand, hasWidth, isColored, STEP_SIZES, TEXT_SIZES, WIDTHS, type Editor } from './state.svelte';
@@ -18,8 +19,16 @@
   const widthAt = $derived(near(s?.w, WIDTHS, ed.width));
   const sizeAt = $derived(near(s?.size, k === 'step' ? STEP_SIZES : TEXT_SIZES, ed.size));
   const hand = $derived(s ? !!s.hand : ed.hand);
+  const ends = $derived((s?.k === 'arrow' && s.ends) || ed.ends), oval = $derived(s?.k === 'spot' ? !!s.oval : ed.oval);
   let room = $state(120), sides = $state({ t: false, r: true, b: false, l: false });
   const names = { t: 'top', r: 'right', b: 'bottom', l: 'left' } as const;
+
+  /** The ends as small pictures: the line comes from the left. */
+  const heads: Record<End, [d: string, fill: boolean]> = {
+    none: ['M3 10H25', false], arrow: ['M3 10H16M25.5 10 16 4.5V15.5z', true], sharp: ['M3 10H15M27.5 10 11 5 15.5 10 11 15z', true],
+    dot: ['M3 10H20M25 10a4 4 0 1 1-8 0 4 4 0 0 1 8 0z', true], ring: ['M3 10H16M25.5 10a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0z', false],
+  };
+  const endNames = { none: 'endNone', arrow: 'endArrow', sharp: 'endSharp', dot: 'endDot', ring: 'endRing' } as const;
 
   function resize(w: number, h: number) {
     const [nw, nh] = size, scale = doc.scale * (w ? w / nw : h / nh);
@@ -54,6 +63,20 @@
     </div>
   </div>
 {/if}
+{#if k === 'arrow'}
+  {#each ['lineStart', 'lineEnd'] as const as which, i (which)}
+    <div>
+      <h3 class="label">{t(which)}</h3>
+      <div class="row ends">
+        {#each ENDS as e (e)}
+          <button type="button" class="choice" aria-label={t(endNames[e])} title={t(endNames[e])} aria-pressed={ends[i] === e} onclick={() => ed.setEnd(i as 0 | 1, e)}>
+            <svg width="30" height="20" viewBox="0 0 30 20" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill={heads[e][1] ? 'currentColor' : 'none'} style={i ? '' : 'transform: scaleX(-1)'} aria-hidden="true"><path d={heads[e][0]} /></svg>
+          </button>
+        {/each}
+      </div>
+    </div>
+  {/each}
+{/if}
 {#if canBeHand(k)}
   <div>
     <h3 class="label">{t('look')}</h3>
@@ -61,9 +84,31 @@
       <button type="button" class="choice" aria-pressed={!hand} onclick={() => ed.setHand(false)}>{t('clean')}</button>
       <button type="button" class="choice" aria-pressed={hand} onclick={() => ed.setHand(true)}>{t('hand')}</button>
     </div>
+    {#if hand}<div class="below"><Slider name={t('strength')} value={s?.rough ?? ed.rough} min={5} max={100} set={(v) => ed.setRough(v)} /></div>{/if}
   </div>
 {/if}
-{#if s?.mid && (k === 'arrow' || k === 'line')}<button type="button" class="btn" onclick={() => ed.update(s.id, { mid: undefined })}>{t('straighten')}</button>{/if}
+{#if s?.bend}<button type="button" class="btn" onclick={() => ed.reshape(s.id, ({ bend: _, ...straight }) => straight)}>{t('straighten')}</button>{/if}
+{#if k === 'spot'}
+  <div>
+    <h3 class="label">{t('form')}</h3>
+    <div class="row">
+      <button type="button" class="choice" aria-pressed={!oval} onclick={() => ed.setOval(false)}><Icon name="rect" />{t('formRect')}</button>
+      <button type="button" class="choice" aria-pressed={oval} onclick={() => ed.setOval(true)}><Icon name="ellipse" />{t('formOval')}</button>
+    </div>
+  </div>
+{/if}
+{#if k === 'select'}
+  {#if ed.area}
+    <div class="list">
+      <button type="button" class="btn" onclick={() => ed.copyArea()}><Icon name="copy" />{t('copy')}</button>
+      <button type="button" class="btn" onclick={() => ed.cutArea()}><Icon name="cut" />{t('cutPart')}</button>
+      <button type="button" class="btn" onclick={() => ed.crop(ed.area!)}><Icon name="crop" />{t('cropTo')}</button>
+      <button type="button" class="btn danger" onclick={() => ed.erase()}><Icon name="trash" />{t('remove')}</button>
+    </div>
+    <p class="muted tight">{Math.round(ed.area[2])} × {Math.round(ed.area[3])} {t('pixels')}</p>
+  {/if}
+  {#if hasHoles(doc)}<button type="button" class="btn" onclick={() => ed.fillHoles()}>{t('fillHoles')}</button>{/if}
+{/if}
 {#if k === 'text' || k === 'bubble' || k === 'step'}
   <div>
     <h3 class="label">{t(k === 'step' ? 'itemSize' : 'textSize')}</h3>
@@ -137,7 +182,11 @@
         ed.change(addSpace(doc, v('t'), v('r'), v('b'), v('l')));
       }}>{t('add')}</button>
     </div>
-    {#if doc.paper}<h3 class="label below">{t('spaceColor')}</h3><Swatches value={doc.paper} pick={(paper) => ed.change({ ...doc, paper }, 'paper')} />{/if}
+    {#if hasEmpty(doc)}
+      <h3 class="label below">{t('spaceColor')}</h3>
+      <Swatches value={doc.paper} pick={(paper) => ed.change({ ...doc, paper }, 'paper')} />
+      <button type="button" class="choice clear" aria-pressed={!doc.paper} onclick={() => ed.change({ ...doc, paper: '' })}><span></span>{t('transparent')}</button>
+    {/if}
   </div>
 {/if}
 {#if k === 'fx' || k === 'img'}<Effects {ed} />{/if}
@@ -183,6 +232,21 @@
     width: 28px;
     border-radius: 4px;
     background: currentColor;
+  }
+  .ends .choice {
+    padding: 0;
+  }
+  .clear {
+    width: 100%;
+    margin-top: 8px;
+    font-size: 12.5px;
+  }
+  .clear span {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    background: repeating-conic-gradient(#c9cccf 0 25%, #ffffff 0 50%) 0 0 / 9px 9px;
+    box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.45);
   }
   .stamps {
     display: grid;

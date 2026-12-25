@@ -176,6 +176,23 @@ async function main() {
     assert.equal(await run(a.s, 'document.querySelectorAll(".item").length'), 4);
     ok('what is drawn is kept, the earlier pictures are in the strip');
 
+    // A part of it is selected and dragged away: it is cut out, and its place is empty, also after opening it again.
+    await run(a.s, `[...document.querySelectorAll('.tools button')].find((b) => b.textContent === 'Select').click()`);
+    const box = await run(a.s, '(() => { const r = document.querySelector("main canvas").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()');
+    const drag = async (from, to) => {
+      for (const [type, [x, y], buttons] of [['mousePressed', from, 1], ['mouseMoved', [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], 1], ['mouseMoved', to, 1], ['mouseReleased', to, 0]]) {
+        await send('Input.dispatchMouseEvent', { type, x: box[0] + x, y: box[1] + y, button: 'left', buttons, clickCount: 1 }, a.s);
+      }
+    };
+    await drag([-60, -60], [-20, -20]);
+    await drag([-40, -40], [30, 30]);
+    const kinds = () => run(a.s, `new Promise((ok) => { const r = indexedDB.open('pictures', 1); r.onsuccess = () => { const q = r.result.transaction('data').objectStore('data').get(location.hash.slice(1)); q.onsuccess = () => ok(q.result.doc.shapes.map((s) => s.k).join()); }; })`);
+    await until('the cut out part is stored', async () => (await kinds()) === 'step,hole,img', 5000);
+    await send('Page.reload', {}, a.s);
+    await wait(300);
+    await until('the picture once more', () => run(a.s, '!!document.querySelector("main canvas")?.width && !document.querySelector(".toast.bad")'));
+    ok('a selected part is cut out and moved');
+
     // Printing: only the pages get on the paper, not the editor around them.
     await run(a.s, 'globalThis.printed = 0; window.print = () => printed++; document.dispatchEvent(new KeyboardEvent("keydown", { key: "p", code: "KeyP", ctrlKey: true, metaKey: navigator.platform.startsWith("Mac"), bubbles: true })) || true');
     await until('the printing', () => run(a.s, 'printed === 1'));

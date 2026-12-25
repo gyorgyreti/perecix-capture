@@ -63,13 +63,17 @@ Others can be chosen, or turned off, in **Settings → Shortcuts**.
 - **After it** a small preview appears in the corner: copy, save, edit, or drag it into another program. The settings can
   open the editor at once, or put the picture on the clipboard without anything else.
 - **In the editor** everything can be changed later too, also after saving. Drag an earlier picture from the strip at the
-  bottom onto the picture to put it beside or on it. **Cut out** takes a band out of the middle, with a straight, torn or
+  bottom onto the picture: it stays where you drop it, or goes beside the picture on one of the four labels. If it hangs over
+  the edge, everything grows to hold it, and what is empty then is transparent (shown with grey squares). **Cut out** takes a band out of the middle, with a straight, torn or
   wavy edge.
+- **Select** is for a part of the picture: Ctrl+C (Cmd+C) copies it, Ctrl+X or Delete takes it out, and if you drag it, it is
+  cut out and moves. With Alt a copy of it moves. Ctrl+A selects everything.
+- **An arrow** is bent by its two blue dots. Both of its ends can be an arrow, a sharp arrow, a dot, a ring or nothing.
 - **Cover** hides what is under it with a solid colour, and in the saved picture nothing of it is left. Blur and mosaic are
   only for the look: what is under them can sometimes be guessed.
 - **Saving:** PNG, JPG, WebP or PDF (one long page, or A4 pages), into the chosen folder (`Pictures/Perecix Capture`). Every
   capture is also in the library, in the folder's `Library` part, as a `.pcapture` file: it opens on Windows and on a Mac.
-  It keeps the original picture, also what is covered or cut off, so send the saved picture to others, not this file.
+  It keeps the original picture, also what is covered, cut out or cut off, so send the saved picture to others, not this file.
 
 ## Development
 

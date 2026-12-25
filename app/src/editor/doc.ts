@@ -12,7 +12,12 @@ export type Side = 't' | 'r' | 'b' | 'l';
 export const SIDES: Side[] = ['t', 'r', 'b', 'l'];
 
 export type ShapeKind =
-  | 'arrow' | 'line' | 'rect' | 'ellipse' | 'pen' | 'hi' | 'spot' | 'text' | 'bubble' | 'step' | 'stamp' | 'cover' | 'img';
+  | 'arrow' | 'rect' | 'ellipse' | 'pen' | 'hi' | 'spot' | 'text' | 'bubble' | 'step' | 'stamp' | 'cover' | 'img'
+  /** Nothing is there any more: a part of the picture was cut out. */
+  | 'hole';
+/** What is at an end of a line. */
+export type End = 'none' | 'arrow' | 'sharp' | 'dot' | 'ring';
+export const ENDS: End[] = ['none', 'arrow', 'sharp', 'dot', 'ring'];
 export type CoverMode = 'solid' | 'blur' | 'mosaic';
 
 export interface Shape {
@@ -26,10 +31,15 @@ export interface Shape {
   c?: string;
   /** Line width. */
   w?: number;
-  /** Arrow and line: the point in the middle the curve goes through. */
-  mid?: Point;
-  /** Hand-drawn look. */
+  /** Arrow: what is at its start and at its end. */
+  ends?: [End, End];
+  /** Arrow: the two points that bend it, as in every drawing program (a cubic Bézier curve). */
+  bend?: [Point, Point];
+  /** Hand-drawn look, and how unsteady that hand is (1 to 100). */
   hand?: boolean;
+  rough?: number;
+  /** Spotlight: round. */
+  oval?: boolean;
   pts?: Point[];
   /** The text, the number of a step, or which stamp. */
   t?: string;
@@ -68,14 +78,14 @@ export interface Doc {
   rect: Rect;
   /** The part of the original that is seen, when `rect` is larger than that. */
   keep: Rect | null;
+  /** What `rect` was before it grew to hold the pictures that hang over its edge. */
+  room?: Rect;
   /** What is under the picture: a colour, or '' for transparent. */
   paper: string;
   cuts: Cut[];
   cut: { st: Exclude<EdgeStyle, 'fade'>; z: number };
   shapes: Shape[];
   fx: Fx;
-  /** The name of the style chosen last. */
-  style?: string;
   /** The saved picture is this much larger or smaller than the original. */
   scale: number;
 }
@@ -94,6 +104,7 @@ export const BACKS: [key: string, stops: string[]][] = [
 ];
 export const RATIOS: [label: string, value: number][] = [['', 0], ['16:9', 16 / 9], ['4:3', 4 / 3], ['1:1', 1]];
 export const STAMPS = ['check', 'cross', 'warning', 'question', 'heart', 'star', '👍', '👎', '🙂', '😮', '🎉', '🔥'] as const;
+export const ROUGH = 50;
 /** The gap between the two parts when a band is taken out with a shaped edge, and beside a picture put next to it. */
 const BAND_GAP = 8;
 const BESIDE_GAP = 16;
@@ -113,26 +124,17 @@ export function makeFx(over: Partials = {}): Fx {
   return d;
 }
 
-export const STYLES: [key: string, fx: Partials][] = [
-  ['none', {}],
-  ['shadow', { round: { on: true, r: 12 }, shadow: { on: true } }],
-  ['outline', { line: { on: true } }],
-  ['tornSheet', { edge: { st: 'torn', z: 16, sides: { t: false, r: true, b: true, l: false } }, shadow: { on: true } }],
-  ['photo', { line: { on: true, c: '#FFFFFF', w: 18 }, shadow: { on: true, dist: 6 } }],
-  ['present', { round: { on: true, r: 16 }, shadow: { on: true, dist: 14, blur: 22, op: 50 }, back: { on: true } }],
-];
-
 let counter = 0;
 export const newId = () => `${Date.now().toString(36)}${(counter++).toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
 
-export function newDoc(asset: string, w: number, h: number, unit = 1, transparent = false): Doc {
+export function newDoc(asset: string, w: number, h: number, unit = 1): Doc {
   return {
     v: 1,
     base: { asset, w, h },
     unit,
     rect: [0, 0, w, h],
     keep: null,
-    paper: transparent ? '' : '#ffffff',
+    paper: '#ffffff',
     cuts: [],
     cut: { st: 'torn', z: 12 },
     shapes: [],
@@ -141,12 +143,26 @@ export function newDoc(asset: string, w: number, h: number, unit = 1, transparen
   };
 }
 
+/** A shape as an earlier version saved it: a line was a kind of its own, and one point in the middle bent it. */
+export function readShape(raw: Shape): Shape {
+  const { mid, ...s } = raw as Shape & { mid?: Point }, k = s.k as string;
+  if (s.fx) s.fx = makeFx(s.fx);
+  if (k !== 'line' && k !== 'arrow') return s;
+  s.k = 'arrow';
+  s.ends ??= ['none', k === 'line' ? 'none' : 'arrow'];
+  if (mid) {
+    const to = (x: number, y: number): Point => [x + (4 * mid[0] - s.x1 - s.x2 - 2 * x) / 3, y + (4 * mid[1] - s.y1 - s.y2 - 2 * y) / 3];
+    s.bend = [to(s.x1, s.y1), to(s.x2, s.y2)];
+  }
+  return s;
+}
+
 /** A document read from a file: fills in what an older version did not know, or refuses it. */
 export function readDoc(raw: unknown): Doc | null {
-  const d = raw as Doc;
+  const d = raw as Doc & { style?: string };
   if (!d || d.v !== 1 || !d.base?.asset || !Array.isArray(d.shapes) || !Array.isArray(d.rect)) return null;
-  const e = newDoc(d.base.asset, d.base.w, d.base.h, d.unit || 1);
-  return { ...e, ...d, fx: makeFx(d.fx), shapes: d.shapes.map((s) => (s.fx ? { ...s, fx: makeFx(s.fx) } : s)) };
+  const e = newDoc(d.base.asset, d.base.w, d.base.h, d.unit || 1), { style: _, ...rest } = d;
+  return { ...e, ...rest, fx: makeFx(d.fx), shapes: d.shapes.map(readShape) };
 }
 
 export function assetsOf(doc: Doc): string[] {
@@ -155,8 +171,7 @@ export function assetsOf(doc: Doc): string[] {
 
 // ---- Geometry
 
-export const isLine = (k: ShapeKind) => k === 'arrow' || k === 'line';
-export const isBox = (k: ShapeKind) => ['rect', 'ellipse', 'hi', 'spot', 'cover', 'img', 'stamp'].includes(k);
+export const isBox = (k: ShapeKind) => ['rect', 'ellipse', 'hi', 'spot', 'cover', 'img', 'stamp', 'hole'].includes(k);
 export const corners = (s: { x1: number; y1: number; x2: number; y2: number }): Rect => [
   Math.min(s.x1, s.x2), Math.min(s.y1, s.y2), Math.abs(s.x2 - s.x1), Math.abs(s.y2 - s.y1),
 ];
@@ -176,12 +191,23 @@ export function movePoints(s: Shape, f: (p: Point) => Point): Shape {
   const [x1, y1] = f([s.x1, s.y1]), [x2, y2] = f([s.x2, s.y2]);
   const n: Shape = { ...s, x1, y1, x2, y2 };
   if (s.pts) n.pts = s.pts.map(f);
-  if (s.mid) n.mid = f(s.mid);
+  if (s.bend) n.bend = [f(s.bend[0]), f(s.bend[1])];
   if (s.tail) n.tail = f(s.tail);
   return n;
 }
 
-export const moveShape = (s: Shape, dx: number, dy: number) => movePoints(s, ([x, y]) => [x + dx, y + dy]);
+/** What was hidden of it by a crop stays hidden, wherever it goes. */
+export function moveShape(s: Shape, dx: number, dy: number): Shape {
+  // A picture stays sharp only on whole pixels.
+  if (s.k === 'img') [dx, dy] = [Math.round(s.x1 + dx) - s.x1, Math.round(s.y1 + dy) - s.y1];
+  const n = movePoints(s, ([x, y]) => [x + dx, y + dy]);
+  if (s.clip) n.clip = [s.clip[0] + dx, s.clip[1] + dy, s.clip[2], s.clip[3]];
+  return n;
+}
+
+/** The two points that bend an arrow; on a straight one they are at its thirds. */
+export const bendOf = (s: Shape): [Point, Point] =>
+  s.bend ?? [[(2 * s.x1 + s.x2) / 3, (2 * s.y1 + s.y2) / 3], [(s.x1 + 2 * s.x2) / 3, (s.y1 + 2 * s.y2) / 3]];
 
 /** One piece of the picture along an axis: content from `a` to `b` is shown from `p`. */
 export interface Seg {
@@ -289,24 +315,34 @@ export const savedSize = (doc: Doc, l = layout(doc)): [number, number] => [
 
 // ---- Edits of the whole picture
 
+/** From here on `rect` is what the user has set, it does not follow the pictures. */
+function ownRect(doc: Doc): Doc {
+  const { room: _, ...rest } = doc;
+  return rest;
+}
+
 export function crop(doc: Doc, area: Rect): Doc | null {
   const r = intersect(doc.rect, area), least = 8 * doc.unit;
   if (!r || r[2] < least || r[3] < least) return null;
-  return { ...doc, rect: r.map(Math.round) as Rect };
+  return ownRect({ ...doc, rect: r.map(Math.round) as Rect });
 }
 
 /** Everything there is: the original and the pictures put beside it. */
 export function fullRect(doc: Doc): Rect {
   const base: Rect = [0, 0, doc.base.w, doc.base.h];
-  return union(doc.keep ?? base, ...doc.shapes.filter((s) => s.k === 'img').map(corners));
+  return union(doc.keep ?? base, ...seenPictures(doc));
 }
+
+/** Where the pictures put on this one are, without what a crop has hidden of them. */
+const seenPictures = (doc: Doc): Rect[] =>
+  doc.shapes.filter((s) => s.k === 'img').map((s) => (s.clip ? intersect(corners(s), s.clip) : corners(s))).filter((r) => r !== null);
 
 export const isCropped = (doc: Doc) => {
   const f = fullRect(doc), r = doc.rect;
   return r[0] > f[0] || r[1] > f[1] || r[0] + r[2] < f[0] + f[2] || r[1] + r[3] < f[1] + f[3];
 };
 
-export const uncrop = (doc: Doc): Doc => ({ ...doc, rect: union(doc.rect, fullRect(doc)) });
+export const uncrop = (doc: Doc): Doc => ownRect({ ...doc, rect: union(doc.rect, fullRect(doc)) });
 
 export function takeOut(doc: Doc, dir: 'h' | 'v', a: number, b: number): Doc | null {
   const i = dir === 'v' ? 0 : 1, start = doc.rect[i], end = start + doc.rect[i + 2];
@@ -327,33 +363,49 @@ function freeze(doc: Doc): Doc {
 /** Empty space around the picture, so that an explanation does not cover it. */
 export function addSpace(doc: Doc, t: number, r: number, b: number, l: number): Doc {
   const d = freeze(doc), [x, y, w, h] = d.rect;
-  return { ...d, paper: d.paper || '#ffffff', rect: [x - l, y - t, w + l + r, h + t + b] };
+  return ownRect({ ...d, rect: [x - l, y - t, w + l + r, h + t + b] });
+}
+
+/** Is there a place where only the paper is seen? */
+export function hasEmpty(doc: Doc): boolean {
+  const [x, y, w, h] = doc.keep ?? [0, 0, doc.base.w, doc.base.h], r = doc.rect;
+  return r[0] < x || r[1] < y || r[0] + r[2] > x + w || r[1] + r[3] > y + h || hasHoles(doc);
+}
+export const hasHoles = (doc: Doc) => doc.shapes.some((s) => s.k === 'hole');
+
+/**
+ * A change of the shapes. If a picture hangs over the edge after it, everything grows to hold it, and shrinks back when it
+ * is taken away. What is empty then is transparent.
+ */
+export function withShapes(doc: Doc, f: (shapes: Shape[]) => Shape[]): Doc {
+  const cold = freeze(doc), shapes = f(cold.shapes), own = doc.room ?? doc.rect;
+  const all = union(own, ...seenPictures({ ...cold, shapes })), x = Math.floor(all[0]), y = Math.floor(all[1]);
+  const rect: Rect = [x, y, Math.ceil(all[0] + all[2]) - x, Math.ceil(all[1] + all[3]) - y];
+  const next = rect.every((v, i) => v === own[i]) ? ownRect({ ...doc, rect: own, shapes: f(doc.shapes) }) : { ...cold, shapes, rect, room: own };
+  return hasEmpty(next) && !hasEmpty(doc) ? { ...next, paper: '' } : next;
 }
 
 export type Zone = 'on' | Side;
 
-/** Puts another picture on this one, or beside it at the same height or width. */
-export function place(doc: Doc, pic: { asset: string; w: number; h: number }, zone: Zone, at?: Point): { doc: Doc; id: string } {
-  const [x, y, w, h] = doc.rect, gap = BESIDE_GAP * doc.unit, k = pic.h / pic.w, id = newId();
-  let iw: number, ih: number, a: number, b: number, next = doc;
+/** Where another picture goes: on this one, around the point `at` and in its own size, or beside it at the same height or width. */
+export function landing(doc: Doc, pic: { w: number; h: number }, zone: Zone, at?: Point): Rect {
+  const [x, y, w, h] = doc.rect, gap = BESIDE_GAP * doc.unit;
   if (zone === 'on') {
-    iw = Math.round(Math.min(pic.w, w * 0.4, (h * 0.6) / k));
-    ih = Math.round(iw * k);
-    const c = at ?? [x + w / 2, y + h / 2];
-    a = Math.round(Math.max(x, Math.min(x + w - iw, c[0] - iw / 2)));
-    b = Math.round(Math.max(y, Math.min(y + h - ih, c[1] - ih / 2)));
-  } else {
-    next = freeze(doc);
-    const side = zone === 'l' || zone === 'r';
-    ih = Math.round(side ? h : w * k);
-    iw = Math.round(side ? h / k : w);
-    a = zone === 'r' ? x + w + gap : zone === 'l' ? x - gap - iw : x;
-    b = zone === 'b' ? y + h + gap : zone === 't' ? y - gap - ih : y;
-    next = { ...next, paper: next.paper || '#ffffff', rect: union(doc.rect, [a, b, iw, ih]) };
+    const k = Math.min(1, w / pic.w, h / pic.h), iw = Math.round(pic.w * k), ih = Math.round(pic.h * k), c = at ?? [x + w / 2, y + h / 2];
+    // It may hang over the edge, but it does not fly away from the picture.
+    const near = (v: number, from: number, to: number) => Math.round(Math.max(from, Math.min(to, v)));
+    return [near(c[0] - iw / 2, x - iw, x + w), near(c[1] - ih / 2, y - ih, y + h), iw, ih];
   }
-  const fx = makeFx({ edge: { z: 10, sides: { t: true, r: true, b: true, l: true } } });
-  return { id, doc: { ...next, shapes: [...next.shapes, { id, k: 'img', pic: pic.asset, fx, x1: a, y1: b, x2: a + iw, y2: b + ih }] } };
+  const side = zone === 'l' || zone === 'r', ih = Math.round(side ? h : (w * pic.h) / pic.w), iw = Math.round(side ? (h * pic.w) / pic.h : w);
+  return [zone === 'r' ? x + w + gap : zone === 'l' ? x - gap - iw : x, zone === 'b' ? y + h + gap : zone === 't' ? y - gap - ih : y, iw, ih];
 }
+
+export function place(doc: Doc, pic: { asset: string; w: number; h: number }, zone: Zone, at?: Point): { doc: Doc; id: string } {
+  const [x, y, w, h] = landing(doc, pic, zone, at), id = newId(), fx = makeFx({ edge: { z: 10, sides: { t: true, r: true, b: true, l: true } } });
+  return { id, doc: withShapes(doc, (l) => [...l, { id, k: 'img', pic: pic.asset, fx, x1: x, y1: y, x2: x + w, y2: y + h }]) };
+}
+
+export const inside = (s: Rect, r: Rect) => s[0] >= r[0] && s[1] >= r[1] && s[0] + s[2] <= r[0] + r[2] && s[1] + s[3] <= r[1] + r[3];
 
 /**
  * Turns everything by a quarter (or mirrors it). The caller makes the turned original (`asset`): the shapes move with it,
@@ -375,6 +427,7 @@ export function turn(doc: Doc, how: 'right' | 'left' | 'mirror', assets: Record<
     base: { asset: assets[doc.base.asset], w: swap ? h : w, h: swap ? w : h },
     rect: box(doc.rect),
     keep: doc.keep && box(doc.keep),
+    ...(doc.room && { room: box(doc.room) }),
     cuts: doc.cuts.map((c) => {
       const [x, y, bw, bh] = box(c.dir === 'h' ? [0, c.a, 1, c.b - c.a] : [c.a, 0, c.b - c.a, 1]);
       const dir = swap ? (c.dir === 'h' ? 'v' : 'h') : c.dir;

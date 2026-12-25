@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  addSpace, contentToOut, crop, isCropped, layout, makeFx, newDoc, nextStep, outToContent, place, readDoc, savedSize, segments, takeOut, turn, uncrop,
-  type Doc, type Point,
+  addSpace, contentToOut, crop, hasEmpty, isCropped, layout, makeFx, moveShape, newDoc, nextStep, outToContent, place, readDoc, savedSize, segments, takeOut, turn, uncrop, withShapes,
+  type Doc, type Point, type Shape,
 } from '../src/editor/doc.ts';
 import { dragHandle, hits, straightened } from '../src/editor/hit.ts';
 import { messages } from '../src/lib/messages.ts';
@@ -56,7 +56,7 @@ test('what was cropped away stays hidden when a picture is put beside', () => {
 test('four turns give back the same, two mirrors too', () => {
   let d = takeOut(crop(doc(), [100, 50, 700, 500])!, 'h', 200, 260)!;
   d = place(d, { asset: 'pic', w: 100, h: 80 }, 'on', [300, 300]).doc;
-  d = { ...d, shapes: [...d.shapes, { id: 'a', k: 'arrow', x1: 10, y1: 20, x2: 200, y2: 90, mid: [100, 30] }, { id: 's', k: 'stamp', t: 'check', x1: 50, y1: 60, x2: 90, y2: 100 }] };
+  d = { ...d, shapes: [...d.shapes, { id: 'a', k: 'arrow', x1: 10, y1: 20, x2: 200, y2: 90, ends: ['ring', 'sharp'], bend: [[60, 20], [150, 30]] }, { id: 's', k: 'stamp', t: 'check', x1: 50, y1: 60, x2: 90, y2: 100 }] };
   const same = { base: 'base', pic: 'pic' };
   assert.deepEqual([1, 2, 3, 4].reduce((q) => turn(q, 'right', same), d), d);
   assert.deepEqual(turn(turn(d, 'left', same), 'right', same), d);
@@ -115,4 +115,56 @@ test('every text is there in both languages', () => {
     assert.ok(hu.trim(), k);
     assert.deepEqual([...hu.matchAll(/\{\w+\}/g)].map(String).sort(), [...en.matchAll(/\{\w+\}/g)].map(String).sort(), k);
   }
+});
+
+test('a picture over the edge makes room for itself, and gives it back', () => {
+  const pic = { asset: 'pic', w: 400, h: 200 }, { doc: d, id } = place(doc(), pic, 'on', [1000, 600]);
+  assert.deepEqual(d.rect, [0, 0, 1200, 700]);
+  assert.equal(d.paper, '', 'what is empty is transparent');
+  assert.ok(hasEmpty(d));
+  const moved = (dx: number, dy: number) => withShapes(d, (l) => l.map((s) => (s.id === id ? moveShape(s, dx, dy) : s)));
+  assert.deepEqual(moved(-1000.4, -600).rect, [-200, -100, 1200, 700], 'on the other side too, on whole pixels');
+  assert.deepEqual(moved(-400, -200).rect, [0, 0, 1000, 600]);
+  assert.deepEqual(withShapes(d, () => []).rect, [0, 0, 1000, 600]);
+  // Inside it keeps its own size, and nothing grows.
+  const inside = place(doc(), pic, 'on', [500, 300]).doc;
+  assert.deepEqual([inside.rect, inside.paper, hasEmpty(inside)], [[0, 0, 1000, 600], '#ffffff', false]);
+  // A size chosen by the user is not taken back.
+  assert.deepEqual(withShapes(crop(d, [0, 0, 1100, 650])!, () => []).rect, [0, 0, 1100, 650]);
+  assert.deepEqual(withShapes(addSpace(d, 0, 50, 0, 0), () => []).rect, [0, 0, 1250, 700]);
+});
+
+test('what a crop has hidden does not come back when a picture is moved', () => {
+  const { doc: d, id } = place(doc(), { asset: 'pic', w: 400, h: 200 }, 'on', [500, 300]);
+  const c = crop(d, [0, 0, 500, 600])!, m = withShapes(c, (l) => l.map((s) => (s.id === id ? moveShape(s, 50, 0) : s)));
+  assert.deepEqual(m.rect, [0, 0, 550, 600]);
+});
+
+test('where something was cut out it is empty', () => {
+  const hole: Shape = { id: 'h', k: 'hole', x1: 10, y1: 10, x2: 60, y2: 40 }, d = withShapes(doc(), (l) => [...l, hole]);
+  assert.deepEqual([hasEmpty(d), d.paper, d.rect], [true, '', [0, 0, 1000, 600]]);
+  // The colour chosen for the empty parts stays.
+  assert.equal(withShapes({ ...d, paper: '#D43D2A' }, (l) => [...l, { ...hole, id: 'i' }]).paper, '#D43D2A');
+});
+
+test('two points bend an arrow', () => {
+  const a: Shape = { id: 'a', k: 'arrow', x1: 0, y1: 0, x2: 300, y2: 0, w: 4 };
+  assert.ok(hits(a, [150, 0], 3));
+  const b = dragHandle(a, 'c1', [100, 200]);
+  assert.deepEqual(b.bend, [[100, 200], [200, 0]]);
+  assert.ok(!hits(b, [150, 0], 3) && hits(b, [150, 75], 3), 'the curve is a Bézier');
+  const c = dragHandle(b, 'b', [300, 100]);
+  assert.deepEqual([c.x2, c.y2, c.bend], [300, 100, b.bend], 'an end takes along neither of them');
+  assert.equal(dragHandle(b, 'c1', [100, 1]).bend, undefined, 'near the straight it is straight again');
+});
+
+test('pictures of the first version look the same', () => {
+  const old = { ...doc(), style: 'torn', shapes: [
+    { id: 'l', k: 'line', x1: 0, y1: 0, x2: 200, y2: 0 },
+    { id: 'a', k: 'arrow', x1: 0, y1: 0, x2: 200, y2: 0, mid: [100, 50] },
+  ] };
+  const d = readDoc(JSON.parse(JSON.stringify(old)))!, [l, a] = d.shapes;
+  assert.ok(!('style' in d) && !('mid' in a));
+  assert.deepEqual([l.k, l.ends, a.ends], ['arrow', ['none', 'none'], ['none', 'arrow']]);
+  assert.ok(hits(a, [100, 50], 1), 'the curve still goes through its middle');
 });

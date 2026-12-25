@@ -13,7 +13,7 @@ setLook((ask.get('lang') as Lang) ?? 'en', ask.get('theme') ?? 'light');
 
 const png = (c: HTMLCanvasElement) => new Promise<Blob>((ok) => c.toBlob((b) => ok(b!), 'image/png'));
 const items = new Map<string, Opened & { thumb: string }>();
-let settings: Settings = { format: 'png', pdfNotes: true, styles: [] };
+let settings: Settings = { format: 'png', pdfNotes: true };
 const changed = new Set<() => void>();
 const saved: { name: string; blob: Blob }[] = [];
 

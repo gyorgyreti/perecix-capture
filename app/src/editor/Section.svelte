@@ -1,13 +1,14 @@
 <script lang="ts">
-  // One effect: its name opens the settings, the switch turns it on.
+  // One effect: its row opens the settings, the switch turns it on.
   import type { Snippet } from 'svelte';
+  import Icon from '../lib/Icon.svelte';
   let { name, on, flip, children }: { name: string; on: boolean; flip: (on: boolean) => void; children: Snippet } = $props();
   let open = $state(false);
 </script>
 
 <section>
   <div class="head">
-    <button type="button" class="name" aria-expanded={open} onclick={() => (open = !open)}>{name}</button>
+    <button type="button" class="name" aria-expanded={open} onclick={() => (open = !open)}><span class="turn"><Icon name="next" size={14} /></span>{name}</button>
     <button
       type="button" class="switch" role="switch" aria-checked={on} aria-label={name}
       onclick={() => {
@@ -35,9 +36,32 @@
     background: transparent;
     font-size: 13.5px;
     text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .head:hover .name {
+    color: var(--accent-ink);
+  }
+  .turn {
+    width: 20px;
+    height: 20px;
+    margin-left: -3px;
+    border-radius: 6px;
+    background: var(--surface-2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.12s;
+  }
+  .name[aria-expanded='true'] {
+    font-weight: 600;
+  }
+  .name[aria-expanded='true'] .turn {
+    transform: rotate(90deg);
   }
   .body {
-    padding: 2px 0 14px;
+    padding: 2px 0 16px;
     display: flex;
     flex-direction: column;
     gap: 12px;

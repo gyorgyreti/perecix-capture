@@ -22,7 +22,6 @@ export interface AppSettings {
   quick: boolean;
   delay: number;
   pdf_notes: boolean;
-  styles: EditorSettings['styles'];
 }
 
 export interface Info {
