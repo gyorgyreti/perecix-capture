@@ -25,4 +25,4 @@ LangString webview2DownloadSuccess ${LANG_HUNGARIAN} "A WebView2 telepítője le
 LangString webview2Downloading ${LANG_HUNGARIAN} "A WebView2 telepítőjének letöltése…"
 LangString webview2InstallError ${LANG_HUNGARIAN} "Hiba: a WebView2 telepítése nem sikerült (kilépési kód: $Webview2InstallExitCode)"
 LangString webview2InstallSuccess ${LANG_HUNGARIAN} "A WebView2 telepítve"
-LangString deleteAppData ${LANG_HUNGARIAN} "Az alkalmazás adatainak törlése (a széfet is törli!)"
+LangString deleteAppData ${LANG_HUNGARIAN} "Az alkalmazás adatainak törlése (a képek megmaradnak)"

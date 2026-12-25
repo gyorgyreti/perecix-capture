@@ -1,0 +1,161 @@
+//! Perecix Capture: pictures of the screen, with an editor. The app lives in the tray (on a Mac in the menu bar).
+
+mod autostart;
+mod capture;
+mod commands;
+#[cfg(feature = "drive")]
+mod drive;
+mod files;
+mod hotkeys;
+mod i18n;
+mod menus;
+mod native;
+mod settings;
+mod state;
+mod updater;
+mod windows;
+
+use std::path::PathBuf;
+
+use percent_encoding::percent_decode_str;
+use tauri::http::{header, Response, StatusCode};
+use tauri::{AppHandle, Manager};
+
+use crate::settings::Settings;
+use crate::state::App;
+
+#[cfg(not(windows))]
+fn autostart_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    let b = tauri_plugin_autostart::Builder::new().app_name("Perecix Capture").arg(autostart::ARG);
+    #[cfg(target_os = "macos")]
+    let b = b.macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent);
+    b.build()
+}
+
+/// A `.pcapture` file started from the system's file manager.
+fn opened(app: &AppHandle, args: impl IntoIterator<Item = PathBuf>) -> bool {
+    let file = args.into_iter().find(|p| p.is_absolute() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case(capture_core::EXTENSION)));
+    if let Some(p) = &file {
+        windows::open_main(app, "editor", Some(p.to_string_lossy().into_owned()));
+    }
+    file.is_some()
+}
+
+/// `capture://localhost/<id of the item>`: the small picture of an item.
+fn thumb(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
+    let id = percent_decode_str(path.trim_start_matches('/')).decode_utf8_lossy().into_owned();
+    let found = app.state::<App>().library().thumb(&id);
+    let status = if found.is_ok() { StatusCode::OK } else { StatusCode::NOT_FOUND };
+    Response::builder().status(status).header(header::CONTENT_TYPE, "image/png").header(header::CACHE_CONTROL, "max-age=3600").body(found.unwrap_or_default()).unwrap_or_default()
+}
+
+pub fn run() {
+    let builder = tauri::Builder::default();
+    #[cfg(not(windows))]
+    let builder = builder.plugin(autostart_plugin());
+    builder
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !opened(app, args.into_iter().skip(1).map(PathBuf::from)) {
+                windows::open_main(app, "library", None);
+            }
+        }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .register_asynchronous_uri_scheme_protocol("capture", |ctx, request, answer| {
+            let (app, path) = (ctx.app_handle().clone(), request.uri().path().to_string());
+            tauri::async_runtime::spawn_blocking(move || answer.respond(thumb(&app, &path)));
+        })
+        .on_menu_event(|app, ev| menus::on_event(app, ev.id().as_ref()))
+        .setup(|app| {
+            let h = app.handle().clone();
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            // For tests: another folder, so that they never touch the user's pictures and settings.
+            let test = std::env::var_os("PERECIX_CAPTURE_DATA").map(PathBuf::from);
+            let data_dir = test.or_else(|| app.path().data_dir().map(|d| d.join("Perecix Capture")).ok()).unwrap_or_default();
+            std::fs::create_dir_all(&data_dir)?;
+            let settings = Settings::load(&data_dir.join("settings.json"));
+            app.manage(App::new(&h, data_dir, settings));
+            app.manage(updater::Pending::default());
+            let _ = std::fs::remove_dir_all(files::drag_dir(&h));
+            hotkeys::register(&h);
+            menus::build(&h)?;
+            #[cfg(feature = "drive")]
+            drive::start(&h);
+            updater::spawn(h.clone());
+
+            let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+            let quiet = args.iter().any(|a| a.as_os_str() == autostart::ARG);
+            if !opened(&h, args) && !quiet {
+                windows::open_main(&h, if capture_screen::allowed() { "library" } else { "settings" }, None);
+            }
+            std::thread::spawn(move || windows::prepare_overlays(&h, capture_screen::monitors().len()));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_info,
+            commands::set_settings,
+            commands::hotkey_ok,
+            commands::pause_hotkeys,
+            commands::choose_folder,
+            commands::open_folder,
+            commands::sample_name,
+            commands::get_autostart,
+            commands::set_autostart,
+            commands::permission,
+            commands::permission_settings,
+            commands::permission_repair,
+            commands::restart,
+            commands::quit,
+            commands::capture,
+            commands::capture_begin,
+            commands::capture_frame,
+            commands::capture_painted,
+            commands::capture_choose,
+            commands::countdown_left,
+            commands::capture_cancel,
+            commands::start_view,
+            commands::ready,
+            commands::open_view,
+            commands::preview_item,
+            commands::preview_close,
+            commands::items,
+            commands::item_open,
+            commands::item_asset,
+            commands::item_add,
+            commands::item_part,
+            commands::item_store,
+            commands::item_rename,
+            commands::item_trash,
+            commands::item_show,
+            commands::save_file,
+            commands::copy_picture,
+            commands::copy_text,
+            commands::pasted,
+            commands::pasted_picture,
+            commands::print,
+            commands::drag_prepare,
+            commands::drag_out,
+            commands::update_check,
+            commands::update_pending,
+            commands::update_install,
+        ])
+        .build(tauri::generate_context!())
+        .expect("Perecix Capture did not start")
+        .run(|app, ev| match ev {
+            // Closing the windows does not quit: the app goes on running in the tray.
+            tauri::RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => windows::open_main(app, "library", None),
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Opened { urls } => {
+                opened(app, urls.iter().filter_map(|u| u.to_file_path().ok()));
+            }
+            _ => {
+                let _ = app;
+            }
+        });
+}

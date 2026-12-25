@@ -1,0 +1,82 @@
+// The app's own windows in a browser, with a made up Rust side: `npm run dev`, then
+// /demo/app.html?window=main&view=settings&lang=hu&theme=dark, or window=overlay-0&kind=area&bar=1, preview, countdown.
+import { emit } from '@tauri-apps/api/event';
+import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
+import { newDoc } from '../src/editor/doc';
+import type { Info } from '../src/lib/api';
+import { samples } from './samples';
+
+const ask = new URLSearchParams(location.search), get = (k: string, or = '') => ask.get(k) ?? or;
+mockWindows(get('window', 'main'));
+
+const bytes = async (c: HTMLCanvasElement) => new Promise<ArrayBuffer>((ok) => c.toBlob(async (b) => ok(await b!.arrayBuffer()), 'image/png'));
+const now = Date.now(), hour = 3.6e6;
+const pictures = {
+  orders: samples.orders(1), map: samples.map(1), chart: samples.chart(1), phone: samples.phone(1), article: samples.article(1),
+};
+const item = (id: keyof typeof pictures, name: string, ago: number, more = {}) =>
+  ({ id: `2026-12/${id}.pcapture`, name, version: 1, at: now - ago * hour, w: pictures[id].width, h: pictures[id].height, app: '', title: '', url: '', ...more });
+let items = get('empty') ? [] : [
+  item('orders', '2026-12-25 14.02 Chrome', 0.1, { app: 'Chrome', title: 'Sample Shop, orders' }),
+  item('map', 'Map of the trip', 1, { app: 'Maps' }),
+  item('chart', 'Visitors', 26, { app: 'Numbers' }),
+  item('phone', 'Shopping list', 27, { app: 'Notes' }),
+  item('article', 'Sample Magazine', 200, { app: 'Chrome', url: 'https://example.com/magazine', title: 'Sample Magazine' }),
+];
+const png = Object.fromEntries(await Promise.all(Object.entries(pictures).map(async ([k, c]) => [`2026-12/${k}.pcapture`, await bytes(c)])));
+const urls = Object.fromEntries(Object.entries(png).map(([k, b]) => [k, URL.createObjectURL(new Blob([b as ArrayBuffer]))]));
+
+const lang = get('lang', 'en') as 'hu' | 'en';
+let info: Info = {
+  version: '0.1.0', platform: get('platform', 'macos') as Info['platform'], lang, taken: get('taken') ? ['window'] : [], folder: '/Users/sample/Pictures/Perecix Capture', allowed: !get('missing'),
+  settings: {
+    language: lang, theme: get('theme', 'light') as 'light', format: 'png', pattern: '{date} {time} {app}', after: 'preview', also_copy: false, quick: false, delay: 5, pdf_notes: true, styles: [],
+    hotkeys: { area: 'ctrl+shift+1', window: 'ctrl+shift+2', screen: 'ctrl+shift+3', again: 'ctrl+shift+4', bar: 'ctrl+shift+5', clipboard: '' },
+  },
+};
+
+// The screen: a window with the orders over a coloured desktop.
+const screen = document.createElement('canvas');
+screen.width = innerWidth * devicePixelRatio;
+screen.height = innerHeight * devicePixelRatio;
+const g = screen.getContext('2d')!, p = devicePixelRatio;
+g.fillStyle = '#7d978c';
+g.fillRect(0, 0, screen.width, screen.height);
+const windows = [
+  { id: '2', name: 'Numbers – Visitors', rect: { x: 640 * p, y: 330 * p, w: 560 * p, h: 360 * p } },
+  { id: '1', name: 'Chrome – Sample Shop, orders', rect: { x: 60 * p, y: 50 * p, w: 820 * p, h: 520 * p } },
+];
+for (const [i, c] of [[1, pictures.orders], [0, pictures.chart]] as const) {
+  const r = windows[i].rect;
+  g.drawImage(c, 0, 0, c.width, Math.min(c.height, (c.width * r.h) / r.w), r.x, r.y, r.w, r.h);
+}
+
+const calls: [string, unknown][] = [];
+Object.assign(window, { calls, emit });
+mockIPC(async (cmd, a) => {
+  const args = a as Record<string, any>;
+  if (!cmd.startsWith('plugin:')) calls.push([cmd, a instanceof Uint8Array ? a.length : a]);
+  switch (cmd) {
+    case 'get_info': return info;
+    case 'set_settings': return (info = { ...info, settings: { ...info.settings, ...args.patch } });
+    case 'start_view': return { name: get('view', 'library'), id: get('id') ? `2026-12/${get('id')}.pcapture` : null };
+    case 'items': return items;
+    case 'item_open': return { ...items.find((i) => i.id === args.id), doc: newDoc('base', items.find((i) => i.id === args.id)!.w, items.find((i) => i.id === args.id)!.h), assets: ['base'] };
+    case 'item_asset': return png[args.id];
+    case 'item_rename': items = items.map((i) => (i.id === args.id ? { ...i, name: args.name } : i)); return void emit('library');
+    case 'item_trash': items = items.filter((i) => i.id !== args.id); return void emit('library');
+    case 'preview_item': return items[0];
+    case 'sample_name': return args.pattern.replace('{date}', '2026-12-25').replace('{time}', '14.02').replace('{app}', 'Chrome').replace('{title}', 'Perecix').replace('{n}', '12');
+    case 'hotkey_ok': return args.combo.includes('+');
+    case 'permission': return info.allowed;
+    case 'countdown_left': return 5000;
+    case 'save_file': return 'Orders.png';
+    case 'capture_begin':
+      return { index: 0, kind: get('kind', 'area'), bar: !!get('bar'), w: screen.width, h: screen.height, zoom: p, windows, last: { x: 100, y: 100, w: 300, h: 200 }, again: true, quick: !!get('quick'), delay: 5, active: true };
+    case 'capture_frame': return g.getImageData(0, 0, screen.width, screen.height).data.buffer;
+    default: return null;
+  }
+}, { shouldMockEvents: true });
+Object.assign((window as any).__TAURI_INTERNALS__, { convertFileSrc: (id: string) => urls[id] + '#' });
+
+await import('../src/main');

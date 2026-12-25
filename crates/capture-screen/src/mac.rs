@@ -1,0 +1,191 @@
+//! macOS: ScreenCaptureKit takes the pictures (macOS 14 and later), Quartz lists the windows.
+
+use std::ptr;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use block2::RcBlock;
+use objc2::rc::{autoreleasepool, Retained};
+use objc2::runtime::AnyObject;
+use objc2::AnyThread;
+use objc2_app_kit::NSWorkspace;
+use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
+use objc2_core_graphics::{
+    kCGColorSpaceSRGB, kCGWindowBounds, kCGWindowLayer, kCGWindowAlpha, kCGWindowName, kCGWindowNumber, kCGWindowOwnerName,
+    kCGWindowOwnerPID, CGBitmapContextCreate, CGColorSpace, CGContext, CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode,
+    CGGetActiveDisplayList, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGMainDisplayID, CGPreflightScreenCaptureAccess,
+    CGRequestScreenCaptureAccess, CGWindowListCopyWindowInfo, CGWindowListOption,
+};
+use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSString};
+use objc2_screen_capture_kit::{SCCaptureResolutionType, SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration, SCWindow};
+
+use crate::{Monitor, Picture, Rect, Trouble, Window};
+
+/// Something from one of the system's threads, handed over once.
+struct Sent<T>(T);
+unsafe impl<T> Send for Sent<T> {}
+
+const PATIENCE: Duration = Duration::from_secs(8);
+
+fn rect(r: CGRect) -> Rect {
+    Rect { x: r.origin.x, y: r.origin.y, w: r.size.width, h: r.size.height }
+}
+
+pub fn monitors() -> Vec<Monitor> {
+    let (mut ids, mut n) = ([0u32; 16], 0u32);
+    unsafe { CGGetActiveDisplayList(16, ids.as_mut_ptr(), &mut n) };
+    let main = CGMainDisplayID();
+    ids[..n as usize]
+        .iter()
+        .map(|&id| {
+            let mode = CGDisplayCopyDisplayMode(id);
+            let (px, pt) = (CGDisplayMode::pixel_width(mode.as_deref()), CGDisplayMode::width(mode.as_deref()));
+            let scale = if pt > 0 { px as f64 / pt as f64 } else { 1.0 };
+            Monitor { id, rect: rect(CGDisplayBounds(id)), scale, zoom: scale, main: id == main }
+        })
+        .collect()
+}
+
+type Info = NSDictionary<NSString, AnyObject>;
+
+fn number(d: &Info, key: &NSString) -> Option<f64> {
+    d.objectForKey(key)?.downcast::<NSNumber>().ok().map(|n| n.doubleValue())
+}
+fn text(d: &Info, key: &NSString) -> String {
+    d.objectForKey(key).and_then(|v| v.downcast::<NSString>().ok()).map(|s| s.to_string()).unwrap_or_default()
+}
+fn key(k: &objc2_core_foundation::CFString) -> &NSString {
+    // The two are the same object, seen from two libraries.
+    unsafe { &*ptr::from_ref(k).cast::<NSString>() }
+}
+
+/// Every window on the screens from the front, with its process.
+fn listed() -> Vec<(i32, Window)> {
+    autoreleasepool(|_| {
+        let options = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
+        let Some(list) = CGWindowListCopyWindowInfo(options, 0) else { return Vec::new() };
+        let list = unsafe { &*CFRetained::as_ptr(&list).as_ptr().cast::<NSArray<Info>>() };
+        let (bounds, layer, alpha, name, id, owner, pid) =
+            unsafe { (key(kCGWindowBounds), key(kCGWindowLayer), key(kCGWindowAlpha), key(kCGWindowName), key(kCGWindowNumber), key(kCGWindowOwnerName), key(kCGWindowOwnerPID)) };
+        let mut out = Vec::new();
+        for d in list {
+            if number(&d, layer) != Some(0.0) || number(&d, alpha).unwrap_or(1.0) < 0.05 {
+                continue;
+            }
+            let Some(b) = d.objectForKey(bounds) else { continue };
+            let b = unsafe { &*Retained::as_ptr(&b).cast::<Info>() };
+            let side = |k: &str| number(b, &NSString::from_str(k)).unwrap_or(0.0);
+            let r = Rect { x: side("X"), y: side("Y"), w: side("Width"), h: side("Height") };
+            if r.w < 40.0 || r.h < 40.0 {
+                continue;
+            }
+            let w = Window { id: number(&d, id).unwrap_or(0.0) as u64, rect: r, app: text(&d, owner), title: text(&d, name) };
+            out.push((number(&d, pid).unwrap_or(0.0) as i32, w));
+        }
+        out
+    })
+}
+
+pub fn windows() -> Vec<Window> {
+    let own = std::process::id() as i32;
+    listed().into_iter().filter(|(pid, _)| *pid != own).map(|(_, w)| w).collect()
+}
+
+pub fn in_front() -> (String, String) {
+    autoreleasepool(|_| {
+        let Some(app) = NSWorkspace::sharedWorkspace().frontmostApplication() else { return Default::default() };
+        let pid = app.processIdentifier();
+        let title = listed().into_iter().find(|(p, _)| *p == pid).map(|(_, w)| w.title).unwrap_or_default();
+        (app.localizedName().map(|n| n.to_string()).unwrap_or_default(), title)
+    })
+}
+
+pub fn allowed() -> bool {
+    CGPreflightScreenCaptureAccess()
+}
+
+pub fn ask() {
+    CGRequestScreenCaptureAccess();
+}
+
+/// The system answers on a thread of its own: this waits for it.
+fn wait<T>(rx: &mpsc::Receiver<Sent<Option<T>>>) -> Result<T, Trouble> {
+    match rx.recv_timeout(PATIENCE) {
+        Ok(Sent(Some(v))) => Ok(v),
+        Ok(Sent(None)) if !allowed() => Err(Trouble::NoPermission),
+        Ok(Sent(None)) => Err(Trouble::Failed("the system gave no picture")),
+        Err(_) => Err(Trouble::Failed("the system did not answer")),
+    }
+}
+
+fn content() -> Result<Retained<SCShareableContent>, Trouble> {
+    let (tx, rx) = mpsc::channel();
+    let done = RcBlock::new(move |c: *mut SCShareableContent, _: *mut NSError| {
+        let _ = tx.send(Sent(unsafe { Retained::retain(c) }));
+    });
+    unsafe { SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(false, true, &done) };
+    wait(&rx)
+}
+
+fn take(filter: &SCContentFilter, w: f64, h: f64, alone: bool) -> Result<Picture, Trouble> {
+    let (tx, rx) = mpsc::channel();
+    let done = RcBlock::new(move |i: *mut CGImage, _: *mut NSError| {
+        let _ = tx.send(Sent(ptr::NonNull::new(i).map(|i| unsafe { CFRetained::retain(i) })));
+    });
+    unsafe {
+        let c = SCStreamConfiguration::new();
+        c.setWidth(w.round() as usize as _);
+        c.setHeight(h.round() as usize as _);
+        c.setShowsCursor(false);
+        c.setCaptureResolution(SCCaptureResolutionType::Best);
+        c.setColorSpaceName(kCGColorSpaceSRGB);
+        if alone {
+            c.setIgnoreShadowsSingleWindow(true);
+            c.setShouldBeOpaque(false);
+        }
+        SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(filter, &c, Some(&done));
+    }
+    let image = wait(&rx)?;
+    pixels(&image).ok_or(Trouble::Failed("the picture can't be read"))
+}
+
+pub fn monitor(m: &Monitor, hide: &[u32]) -> Result<Picture, Trouble> {
+    autoreleasepool(|_| {
+        let c = content()?;
+        let display = unsafe { c.displays() }.iter().find(|d| unsafe { d.displayID() } == m.id).ok_or(Trouble::Failed("no such screen"))?;
+        let hidden: Vec<Retained<SCWindow>> = unsafe { c.windows() }.iter().filter(|w| hide.contains(&unsafe { w.windowID() })).collect();
+        let filter = unsafe {
+            SCContentFilter::initWithDisplay_excludingWindows(SCContentFilter::alloc(), &display, &NSArray::from_retained_slice(&hidden))
+        };
+        take(&filter, m.rect.w * m.scale, m.rect.h * m.scale, false)
+    })
+}
+
+pub fn window(w: &Window) -> Result<Picture, Trouble> {
+    autoreleasepool(|_| {
+        let c = content()?;
+        let win = unsafe { c.windows() }.iter().find(|x| u64::from(unsafe { x.windowID() }) == w.id).ok_or(Trouble::Failed("the window has closed"))?;
+        let filter = unsafe { SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &win) };
+        let (r, k) = unsafe { (filter.contentRect(), f64::from(filter.pointPixelScale())) };
+        take(&filter, r.size.width * k, r.size.height * k, true)
+    })
+}
+
+fn pixels(i: &CGImage) -> Option<Picture> {
+    let (w, h) = (CGImage::width(Some(i)), CGImage::height(Some(i)));
+    let mut data = vec![0u8; w * h * 4];
+    let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))?;
+    let info = CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
+    let ctx = unsafe { CGBitmapContextCreate(data.as_mut_ptr().cast(), w, h, 8, w * 4, Some(&space), info) }?;
+    let all = CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: w as f64, height: h as f64 } };
+    CGContext::draw_image(Some(&ctx), all, Some(i));
+    drop(ctx);
+    // The rounded corners of a window are half transparent: their colour has to be what it was before that.
+    for p in data.chunks_exact_mut(4).filter(|p| p[3] != 255 && p[3] != 0) {
+        let a = u32::from(p[3]);
+        for c in &mut p[..3] {
+            *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
+        }
+    }
+    Some(Picture { w: w as u32, h: h as u32, data })
+}

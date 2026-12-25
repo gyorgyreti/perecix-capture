@@ -230,3 +230,40 @@ input[type='checkbox'] {
   border-color: var(--accent-line);
   background: var(--accent-softer);
 }
+/* The windows that are only a card or a frame over the screen. */
+:root[data-clear],
+:root[data-clear] body {
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* Printing (print.ts). */
+#pages {
+  display: none;
+}
+@media print {
+  @page {
+    margin: 0;
+  }
+  html,
+  body {
+    height: auto;
+    background: #ffffff;
+  }
+  body > *:not(#pages) {
+    display: none !important;
+  }
+  #pages {
+    display: block;
+  }
+  #pages img {
+    display: block;
+    width: 100%;
+    break-after: page;
+    break-inside: avoid;
+  }
+  #pages img:last-child {
+    break-after: auto;
+  }
+}

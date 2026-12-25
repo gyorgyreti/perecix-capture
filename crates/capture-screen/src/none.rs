@@ -1,0 +1,23 @@
+//! Other systems: the program can be built there, but it sees only the sample screens.
+
+use crate::{Monitor, Picture, Trouble, Window};
+
+pub fn monitors() -> Vec<Monitor> {
+    Vec::new()
+}
+pub fn windows() -> Vec<Window> {
+    Vec::new()
+}
+pub fn monitor(_: &Monitor, _: &[u32]) -> Result<Picture, Trouble> {
+    Err(Trouble::Failed("not on this system"))
+}
+pub fn window(_: &Window) -> Result<Picture, Trouble> {
+    Err(Trouble::Failed("not on this system"))
+}
+pub fn in_front() -> (String, String) {
+    Default::default()
+}
+pub fn allowed() -> bool {
+    true
+}
+pub fn ask() {}

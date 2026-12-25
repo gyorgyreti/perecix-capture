@@ -188,12 +188,14 @@ export class Editor {
     clearTimeout(this.timer);
     if (!this.dirty || !this.doc || !this.item) return this.saving;
     this.dirty = false;
-    const doc = this.doc, item = this.item, assets = this.assets, used = new Set(assetsOf(doc));
-    const fresh = new Map([...this.blobs].filter(([k]) => used.has(k) && !this.stored.has(k))), stored = this.stored;
+    const doc = this.doc, item = this.item, { assets, blobs, stored } = this, used = new Set(assetsOf(doc));
     this.saving = this.saving.then(async () => {
       try {
+        const fresh = new Map([...blobs].filter(([k]) => used.has(k) && !stored.has(k)));
         await this.host.store(item.id, doc, fresh, await thumbnail(doc, assets), savedSize(doc));
-        for (const k of fresh.keys()) stored.add(k);
+        // What this document does not use is not in the file any more; after an undo it has to be sent again.
+        stored.clear();
+        for (const k of used) stored.add(k);
         await this.refresh();
       } catch (e) {
         console.error(e);

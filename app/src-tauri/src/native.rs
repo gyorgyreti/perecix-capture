@@ -1,0 +1,117 @@
+//! What Tauri does not do with windows: the overlay above everything, a window shown without taking the keyboard, and
+//! giving the keyboard back to the program that had it.
+
+#[cfg(target_os = "macos")]
+mod imp {
+    use objc2::rc::Retained;
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSApplicationActivationOptions, NSRunningApplication, NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWorkspace};
+    use tauri::WebviewWindow;
+
+    /// The process of the program in front.
+    pub type Front = i32;
+
+    fn on_window(w: &WebviewWindow, f: impl FnOnce(&NSWindow) + Send + 'static) {
+        let w2 = w.clone();
+        let _ = w.run_on_main_thread(move || {
+            if let Some(n) = w2.ns_window().ok().and_then(|p| unsafe { Retained::retain(p.cast::<NSWindow>()) }) {
+                f(&n);
+            }
+        });
+    }
+
+    /// Above the menu bar, the Dock and full screen programs too, on every desktop.
+    pub fn above_all(w: &WebviewWindow) {
+        on_window(w, |n| {
+            n.setLevel(1000);
+            n.setAnimationBehavior(NSWindowAnimationBehavior::None);
+            n.setCollectionBehavior(
+                NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenAuxiliary | NSWindowCollectionBehavior::Stationary | NSWindowCollectionBehavior::IgnoresCycle,
+            );
+        });
+    }
+
+    /// Shows the window, but the keyboard stays where it is.
+    pub fn show_quiet(w: &WebviewWindow) {
+        on_window(w, |n| n.orderFrontRegardless());
+    }
+
+    /// The window's number for the system, to leave it out of the pictures.
+    pub fn number(w: &WebviewWindow) -> Option<u32> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        on_window(w, move |n| {
+            let _ = tx.send(n.windowNumber());
+        });
+        rx.recv_timeout(std::time::Duration::from_millis(500)).ok().and_then(|n| u32::try_from(n).ok())
+    }
+
+    pub fn front() -> Option<Front> {
+        let pid = NSWorkspace::sharedWorkspace().frontmostApplication()?.processIdentifier();
+        (pid != std::process::id() as i32).then_some(pid)
+    }
+
+    pub fn give_back(app: &tauri::AppHandle, front: Front) {
+        let _ = app.run_on_main_thread(move || {
+            let (Some(other), Some(mt)) = (NSRunningApplication::runningApplicationWithProcessIdentifier(front), MainThreadMarker::new()) else { return };
+            NSApplication::sharedApplication(mt).yieldActivationToApplication(&other);
+            other.activateWithOptions(NSApplicationActivationOptions::empty());
+        });
+    }
+
+    pub fn restart_policy(app: &tauri::AppHandle, main_open: bool) {
+        // With the main window open the app is in the Dock and in Cmd+Tab, otherwise only in the menu bar.
+        let _ = app.set_activation_policy(if main_open { tauri::ActivationPolicy::Regular } else { tauri::ActivationPolicy::Accessory });
+    }
+}
+
+#[cfg(windows)]
+mod imp {
+    use tauri::WebviewWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow, ShowWindow, SW_SHOWNOACTIVATE};
+
+    pub type Front = isize;
+
+    pub fn above_all(_w: &WebviewWindow) {}
+    pub fn show_quiet(w: &WebviewWindow) {
+        if let Ok(h) = w.hwnd() {
+            let h = h.0 as isize;
+            let _ = w.run_on_main_thread(move || unsafe {
+                ShowWindow(h as _, SW_SHOWNOACTIVATE);
+            });
+        }
+    }
+    pub fn number(_w: &WebviewWindow) -> Option<u32> {
+        None
+    }
+    pub fn front() -> Option<Front> {
+        Some(unsafe { GetForegroundWindow() } as isize).filter(|h| *h != 0)
+    }
+    pub fn give_back(app: &tauri::AppHandle, front: Front) {
+        let _ = app.run_on_main_thread(move || unsafe {
+            SetForegroundWindow(front as _);
+        });
+    }
+    pub fn restart_policy(_app: &tauri::AppHandle, _main_open: bool) {}
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+mod imp {
+    use tauri::WebviewWindow;
+
+    pub type Front = ();
+
+    pub fn above_all(_w: &WebviewWindow) {}
+    pub fn show_quiet(w: &WebviewWindow) {
+        let _ = w.show();
+    }
+    pub fn number(_w: &WebviewWindow) -> Option<u32> {
+        None
+    }
+    pub fn front() -> Option<Front> {
+        None
+    }
+    pub fn give_back(_app: &tauri::AppHandle, _front: Front) {}
+    pub fn restart_policy(_app: &tauri::AppHandle, _main_open: bool) {}
+}
+
+pub use imp::*;

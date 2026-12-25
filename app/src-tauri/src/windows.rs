@@ -1,0 +1,191 @@
+//! The app's windows: the main one (library, editor, settings), one overlay on every screen for selecting, the
+//! countdown and the small preview.
+
+use capture_screen::{Monitor, Rect};
+use tauri::utils::config::BackgroundThrottlingPolicy;
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+use crate::native;
+use crate::state::{App, View};
+
+pub const OVERLAY: &str = "overlay-";
+/// The card with the room its shadow needs.
+const PREVIEW: (f64, f64) = (360.0, 384.0);
+const COUNTDOWN: f64 = 170.0;
+
+fn builder<'a>(app: &'a AppHandle, label: &str) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into())).title("Perecix Capture")
+}
+
+/// Puts a window to a place given in the system's units: points on a Mac, pixels on Windows.
+fn place(w: &WebviewWindow, r: &Rect) {
+    if cfg!(target_os = "macos") {
+        let _ = w.set_size(LogicalSize::new(r.w, r.h));
+        let _ = w.set_position(LogicalPosition::new(r.x, r.y));
+    } else {
+        let at = PhysicalPosition::new(r.x as i32, r.y as i32);
+        let _ = w.set_position(at);
+        let _ = w.set_size(PhysicalSize::new(r.w as u32, r.h as u32));
+        // Arriving on a screen of another magnification may have resized and moved it.
+        let _ = w.set_position(at);
+    }
+}
+
+/// Points of the interface in the system's units on that screen.
+fn unit(m: &Monitor) -> f64 {
+    if cfg!(target_os = "macos") {
+        1.0
+    } else {
+        m.zoom
+    }
+}
+
+// ---- The main window
+
+pub fn open_main(app: &AppHandle, name: &'static str, id: Option<String>) {
+    let app = app.clone();
+    // Not on the caller's thread: on Windows a window made in an event handler never gets ready.
+    std::thread::spawn(move || {
+        let view = View { name, id };
+        native::restart_policy(&app, true);
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.emit("view", &view);
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+            return;
+        }
+        *app.state::<App>().start.lock() = view;
+        let made = builder(&app, "main").inner_size(1240.0, 800.0).min_inner_size(860.0, 560.0).disable_drag_drop_handler().center().visible(false).build();
+        if let Ok(w) = made {
+            let a = app.clone();
+            w.on_window_event(move |ev| {
+                if let tauri::WindowEvent::Destroyed = ev {
+                    native::restart_policy(&a, false);
+                }
+            });
+        }
+    });
+}
+
+/// The main window hides while a picture is taken from its own button.
+pub fn hide_main(app: &AppHandle) -> bool {
+    match app.get_webview_window("main") {
+        Some(w) if w.is_visible().unwrap_or(false) => w.hide().is_ok(),
+        _ => false,
+    }
+}
+
+pub fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+// ---- Selecting
+
+/// One hidden window for every screen, made in advance, so that selecting starts at once.
+pub fn prepare_overlays(app: &AppHandle, count: usize) {
+    for i in 0..count {
+        let label = format!("{OVERLAY}{i}");
+        if app.get_webview_window(&label).is_some() {
+            continue;
+        }
+        let made = builder(app, &label)
+            .decorations(false)
+            .shadow(false)
+            .transparent(true)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .skip_taskbar(true)
+            .always_on_top(true)
+            .accept_first_mouse(true)
+            .content_protected(true)
+            // Hidden, it gets ready with the frozen picture; it must not be slowed down for being hidden.
+            .background_throttling(BackgroundThrottlingPolicy::Disabled)
+            .visible(false)
+            .build();
+        if let Ok(w) = made {
+            native::above_all(&w);
+        }
+    }
+}
+
+pub fn overlay(app: &AppHandle, i: usize) -> Option<WebviewWindow> {
+    app.get_webview_window(&format!("{OVERLAY}{i}"))
+}
+
+pub fn show_overlay(w: &WebviewWindow, m: &Monitor, focus: bool) {
+    place(w, &m.rect);
+    let _ = w.show();
+    if focus {
+        let _ = w.set_focus();
+    }
+}
+
+pub fn hide_overlays(app: &AppHandle) {
+    for (label, w) in app.webview_windows() {
+        if label.starts_with(OVERLAY) {
+            let _ = w.hide();
+        }
+    }
+}
+
+// ---- Countdown and preview
+
+fn small(app: &AppHandle, label: &str, r: &Rect) -> Option<WebviewWindow> {
+    let w = builder(app, label)
+        .decorations(false)
+        .shadow(false)
+        .transparent(true)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .focused(false)
+        .accept_first_mouse(true)
+        .content_protected(true)
+        .visible(false)
+        .build()
+        .ok()?;
+    native::above_all(&w);
+    place(&w, r);
+    Some(w)
+}
+
+pub fn show_countdown(app: &AppHandle, m: &Monitor) {
+    close(app, "countdown");
+    let (s, r) = (COUNTDOWN * unit(m), m.rect);
+    small(app, "countdown", &Rect { x: r.x + (r.w - s) / 2.0, y: r.y + (r.h - s) / 2.0, w: s, h: s });
+}
+
+pub fn show_preview(app: &AppHandle, m: &Monitor, id: &str) {
+    *app.state::<App>().preview.lock() = Some(id.to_string());
+    if let Some(w) = app.get_webview_window("preview") {
+        let _ = w.emit("preview", id);
+        return;
+    }
+    let u = unit(m);
+    let (w, h) = (PREVIEW.0 * u, PREVIEW.1 * u);
+    // Not over the Dock or the taskbar.
+    let work = app
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|t| {
+            let (a, k) = (t.work_area(), if cfg!(target_os = "macos") { t.scale_factor() } else { 1.0 });
+            Rect { x: f64::from(a.position.x) / k, y: f64::from(a.position.y) / k, w: f64::from(a.size.width) / k, h: f64::from(a.size.height) / k }
+        })
+        .find(|a| m.rect.has(a.x + a.w / 2.0, a.y + a.h / 2.0))
+        .unwrap_or(m.rect);
+    small(app, "preview", &Rect { x: work.x + work.w - w, y: work.y + work.h - h, w, h });
+}
+
+pub fn close(app: &AppHandle, label: &str) {
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = w.destroy();
+    }
+}
