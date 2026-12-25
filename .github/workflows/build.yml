@@ -129,6 +129,15 @@ jobs:
         timeout-minutes: 5
         shell: bash
         run: python app/test/drive.py --real target/debug/perecix-capture screenshots
+      - name: A video of the machine's own screen
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          python crates/capture-video/examples/window.py 40 &
+          sleep 4
+          for how in window "area clicks sound"; do
+            cargo run -q -p capture-video --example record -- "Perecix sample clock" 3 "screenshots/${how%% *}.mp4" $how
+          done
       - uses: actions/upload-artifact@v5
         if: always()
         with: { name: "screenshots-${{ runner.os }}", path: screenshots }
