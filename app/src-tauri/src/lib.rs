@@ -54,6 +54,11 @@ fn thumb(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
 }
 
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    if std::env::var_os("PERECIX_CAPTURE_DATA").is_some() {
+        // Tested beside the user's own running copy: the two must not take each other for a second start.
+        context.config_mut().identifier += ".test";
+    }
     let builder = tauri::Builder::default();
     #[cfg(not(windows))]
     let builder = builder.plugin(autostart_plugin());
@@ -149,7 +154,7 @@ pub fn run() {
             commands::update_pending,
             commands::update_install,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Perecix Capture did not start")
         .run(|app, ev| match ev {
             // Closing the windows does not quit: the app goes on running in the tray.
