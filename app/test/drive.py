@@ -221,12 +221,14 @@ def real():
         app = App(folder)
         reader = tkinter.Tk()
         reader.withdraw()
+        seen = [""]
         library = lambda: len(list((pictures / "Library").rglob("*.pcapture")))
 
         def saved(name):
             """Saves the picture of the preview, and gives a function that tells its colours."""
             before = set(pictures.glob("*.png"))
-            app.until("the preview", lambda: app.visible("preview") and app.js("preview", "document.querySelector('img')?.naturalWidth > 0"))
+            app.until("the preview", lambda: app.visible("preview") and app.js("preview", f"((i) => i?.naturalWidth > 0 && i.src !== {json.dumps(seen[0])})(document.querySelector('img'))"))
+            seen[0] = app.js("preview", "document.querySelector('img').src")
             assert app.js("preview", click("Save"))
             new = app.until("the saved picture", lambda: set(pictures.glob("*.png")) - before).pop()
             time.sleep(.3)

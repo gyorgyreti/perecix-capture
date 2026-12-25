@@ -66,8 +66,9 @@
   }
   const copy = () => act(async () => (await api.copy(await file('png')), t('copied')));
   const save = () => act(async () => {
-    const f = app.info.settings.format;
-    return `${t('savedTo')}: ${await api.save(await file(f), item!.id, f, false)}`;
+    // The next picture may arrive while this one is being made.
+    const f = app.info.settings.format, { id } = item!;
+    return `${t('savedTo')}: ${await api.save(await file(f), id, f, false)}`;
   });
   function edit() {
     void api.openView('editor', item!.id);
