@@ -168,7 +168,16 @@ def main():
             assert sorted(sizes) == want, sizes
             check("the library shows all four, with the right sizes")
 
-            app.js("main", click("Settings"))
+            # A picture file from somewhere else, started from the system's file manager.
+            other = folder / "From a friend.pcapture"
+            other.write_bytes(saved()[0].read_bytes())
+            subprocess.run([EXE, str(other)], env={**os.environ, "PERECIX_CAPTURE_DATA": str(folder / "data")}, timeout=10, check=True)
+            app.until("the file in the editor", lambda: app.js("main", "document.querySelector('main canvas')?.width > 0 && document.body.innerText.includes('From a friend')"))
+            app.shot("main", "opened")
+            check("a picture file opens in the running app")
+
+            app.js("main", click("All"))
+            app.until("the library again", lambda: app.js("main", click("Settings")))
             app.until("the settings", lambda: app.js("main", "!!document.querySelector('.settings')"))
             app.shot("main", "settings")
             app.js("main", "(() => { const s = [...document.querySelectorAll('select')].find((s) => s.value === 'light'); s.value = 'dark'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()")

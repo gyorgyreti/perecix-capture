@@ -175,6 +175,14 @@ async function main() {
     assert.equal(await shapes(), 1);
     assert.equal(await run(a.s, 'document.querySelectorAll(".item").length'), 4);
     ok('what is drawn is kept, the earlier pictures are in the strip');
+
+    // Printing: only the pages get on the paper, not the editor around them.
+    await run(a.s, 'globalThis.printed = 0; window.print = () => printed++; document.dispatchEvent(new KeyboardEvent("keydown", { key: "p", code: "KeyP", ctrlKey: true, metaKey: navigator.platform.startsWith("Mac"), bubbles: true })) || true');
+    await until('the printing', () => run(a.s, 'printed === 1'));
+    const pdf = Buffer.from((await send('Page.printToPDF', { printBackground: true, preferCSSPageSize: true }, a.s)).data, 'base64');
+    if (out) writeFileSync(join(out, 'printed.pdf'), pdf);
+    assert.equal(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g).length, 1);
+    ok('printing puts the picture on one page');
     await a.close();
   }
   {

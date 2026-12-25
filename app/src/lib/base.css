@@ -246,6 +246,8 @@ input[type='checkbox'] {
 }
 @media print {
   @page {
+    /* The pages are drawn for this size; other paper gets them scaled, not cut in two. */
+    size: A4;
     margin: 0;
   }
   html,
@@ -261,7 +263,9 @@ input[type='checkbox'] {
   }
   #pages img {
     display: block;
-    width: 100%;
+    width: 210mm;
+    /* A hair shorter than the paper, or rounding would push it onto a second one. */
+    height: 296.8mm;
     break-after: page;
     break-inside: avoid;
   }
