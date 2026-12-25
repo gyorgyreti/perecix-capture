@@ -251,8 +251,10 @@ input[type='checkbox'] {
     margin: 0;
   }
   html,
-  body {
-    height: auto;
+  body,
+  #pages {
+    /* As tall as the paper really is: a Mac prints on the printer's own paper, whatever @page says. */
+    height: 100%;
     background: #ffffff;
   }
   body > *:not(#pages) {
@@ -266,6 +268,9 @@ input[type='checkbox'] {
     width: 210mm;
     /* A hair shorter than the paper, or rounding would push it onto a second one. */
     height: 296.8mm;
+    max-width: 100%;
+    max-height: 99.9%;
+    object-fit: contain;
     break-after: page;
     break-inside: avoid;
   }

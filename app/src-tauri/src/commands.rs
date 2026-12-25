@@ -324,8 +324,10 @@ pub async fn pasted_picture() -> Said<Response> {
 #[tauri::command]
 pub fn print(window: WebviewWindow) -> Said<()> {
     #[cfg(all(feature = "drive", target_os = "macos"))]
-    if let Some(file) = std::env::var_os("PERECIX_CAPTURE_PRINT") {
-        crate::drive::print_to(&window, file.into());
+    if let Some(folder) = std::env::var_os("PERECIX_CAPTURE_PRINT").map(PathBuf::from) {
+        // First on A4, then on American paper.
+        let a4 = folder.join("printed-a4.pdf");
+        crate::drive::print_to(&window, if a4.exists() { folder.join("printed-letter.pdf") } else { a4 });
         return Ok(());
     }
     window.print().map_err(text)

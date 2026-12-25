@@ -62,7 +62,8 @@ fn shot(w: &tauri::WebviewWindow, path: String, tx: std::sync::mpsc::Sender<Valu
     });
 }
 
-/// The same as `WebviewWindow::print`, but into a PDF file, without asking anything.
+/// The same as `WebviewWindow::print`, but into a PDF file, without asking anything. "letter" in the file's name: on that
+/// paper, otherwise on A4.
 #[cfg(target_os = "macos")]
 pub fn print_to(w: &tauri::WebviewWindow, file: std::path::PathBuf) {
     use objc2::runtime::AnyObject;
@@ -75,6 +76,8 @@ pub fn print_to(w: &tauri::WebviewWindow, file: std::path::PathBuf) {
             let set: unsafe extern "C-unwind" fn(*mut AnyObject, objc2::runtime::Sel, f64) = std::mem::transmute(objc2::ffi::objc_msgSend as unsafe extern "C-unwind" fn());
             set(info, side, 0.0);
         }
+        let paper = if file.to_string_lossy().contains("letter") { "na-letter" } else { "iso-a4" };
+        let _: () = msg_send![info, setPaperName: &*NSString::from_str(paper)];
         let (save, key, path) = (NSString::from_str("NSPrintSaveJob"), NSString::from_str("NSJobSavingURL"), NSString::from_str(&file.to_string_lossy()));
         let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: &*path];
         let _: () = msg_send![info, setJobDisposition: &*save];

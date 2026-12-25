@@ -7,7 +7,7 @@ With --real as the first word it captures the machine's own screen and uses its 
 needs an .app that may see the screen (signed with the certificate that has the permission), and it keeps only pictures of its
 own window with four colours, not of the whole screen.
 """
-import json, os, pathlib, struct, subprocess, sys, tempfile, threading, time, zlib
+import json, os, pathlib, re, struct, subprocess, sys, tempfile, threading, time, zlib
 
 REAL = "--real" in sys.argv
 EXE, SHOTS = [*(a for a in sys.argv[1:] if not a.startswith("--")), None, None][:2]
@@ -31,7 +31,7 @@ def pixel(x, y):
 
 class App:
     def __init__(self, folder):
-        env = {**os.environ, "PERECIX_CAPTURE_DATA": str(folder / "data"), "PERECIX_CAPTURE_PRINT": str(folder / "printed.pdf"), **({} if REAL else {"PERECIX_CAPTURE_SAMPLE": str(folder / "sample")})}
+        env = {**os.environ, "PERECIX_CAPTURE_DATA": str(folder / "data"), "PERECIX_CAPTURE_PRINT": str(folder), **({} if REAL else {"PERECIX_CAPTURE_SAMPLE": str(folder / "sample")})}
         command = [EXE, "--autostart"]
         if EXE.endswith(".app"):
             # Started so, macOS asks for the app's own permission, not for that of the terminal.
@@ -185,14 +185,29 @@ def main():
             app.shot("main", "opened")
             check("a picture file opens in the running app")
             if MAC:
-                app.js("main", "document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', metaKey: true, bubbles: true })); true")
-                app.until("the printed file", lambda: (folder / "printed.pdf").exists() and b"%%EOF" in (folder / "printed.pdf").read_bytes()[-20:])
-                pdf = (folder / "printed.pdf").read_bytes()
-                if SHOTS:
-                    (pathlib.Path(SHOTS) / "printed-mac.pdf").write_bytes(pdf)
-                pages = pdf.count(b"/Type /Page ") + pdf.count(b"/Type /Page\n")
-                assert pages == 1, f"{pages} pages"
-                check("printed on one page")
+                def printed(paper, size, pages):
+                    f = folder / f"printed-{paper}.pdf"
+                    app.until("the printed file", lambda: f.exists() and b"%%EOF" in f.read_bytes()[-20:])
+                    pdf = f.read_bytes()
+                    if SHOTS:
+                        (pathlib.Path(SHOTS) / f"printed-{paper}-{pages}.pdf").write_bytes(pdf)
+                    got = len(re.findall(rb"/Type\s*/Page\b", pdf))
+                    box = [round(float(n)) for n in re.search(rb"/MediaBox\s*\[([^]]+)\]", pdf)[1].split()[2:]]
+                    assert (got, *box) == (pages, *size), f"{paper}: {got} pages, {box}"
+
+                papers = {"a4": (595, 842), "letter": (612, 792)}
+                for paper, size in papers.items():
+                    app.js("main", "document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', metaKey: true, bubbles: true })); true")
+                    printed(paper, size, 1)
+                time.sleep(0.5)
+                for paper in papers:
+                    (folder / f"printed-{paper}.pdf").unlink()
+                app.js("main", "(() => { const p = document.getElementById('pages'); p.append(p.firstChild.cloneNode()); return true; })()")
+                for paper, size in papers.items():
+                    app.js("main", "window.__TAURI_INTERNALS__.invoke('print'); true")
+                    printed(paper, size, 2)
+                    time.sleep(0.5)
+                check("one page is printed on one sheet, two on two, on A4 and on American paper")
 
             app.js("main", click("All"))
             app.until("the library again", lambda: app.js("main", click("Settings")))
