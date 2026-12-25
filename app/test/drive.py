@@ -168,9 +168,22 @@ def main():
             app.ask(pointer=[left + 5, top + tall / 2, True])
             app.until("it is at the left edge, larger", lambda: abs(where()[0] - left) < 2 and where()[2] > w * 1.3 and app.visible("tab-strip"))
             app.shot("tab", "tab-dragged")
-            # Over the other tab: it stays beside it.
+            other = [left + wide - w, top + (tall - h) * wish["ratio"], w, h]
+            # A real hand: many small steps down past the other tab, and a fast one back. The tab is always at the pointer.
+            def follow(py, slack=3):
+                app.ask(pointer=[left + wide - 3, py, True])
+                app.until(f"the tab is at the pointer ({py:.0f})", lambda: abs(where()[1] + where()[3] / 2 - py) < slack)
+                r, o = where(), other
+                assert not (r[0] < o[0] + o[2] - 2 and o[0] + 2 < r[0] + r[2] and r[1] < o[1] + o[3] - 2 and o[1] + 2 < r[1] + r[3]), (r, o)
+            begin_y, end_y = other[1] - h, other[1] + 2 * h
+            for i in range(61):
+                follow(begin_y + (end_y - begin_y) * i / 60)
+            for py in (begin_y, end_y, top + tall * .8, begin_y):
+                follow(py)
+            check("dragged past the other tab it goes with the pointer, in small steps and fast ones too")
+            # Let go over the other tab: it stays beside it.
             app.ask(pointer=[left + wide - 5, top + (tall - h) * .25 + h * .7, True])
-            app.until("it is at the right edge", lambda: abs(where()[0] + where()[2] - left - wide) < 2)
+            app.until("it is on the inner side of the other", lambda: abs(where()[0] + where()[2] - left - wide + w) < 2)
             app.ask(pointer=[left + wide - 5, top + (tall - h) * .25 + h * .7, False])
             app.until("it is let go", lambda: not app.visible("tab-strip") and abs(where()[2] - w) < 2)
             app.until("it is right under the other", lambda: abs(where()[1] - top - (tall - h) * .25 - h) < 2)
