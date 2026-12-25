@@ -10,8 +10,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, Monitor, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::screen::{self, area, find, monitor_at, put, rect, zoom};
 use crate::{Rect, Shared, Wish, EDGES, LONG, SHORT};
 
 pub const TAB: &str = "tab";
@@ -111,39 +112,6 @@ fn tab(app: &AppHandle) -> Option<tauri::State<'_, Tab>> {
     app.try_state::<Tab>()
 }
 
-// Places are in points on a Mac and in pixels on Windows, the units in which the screens lie side by side there. Tauri
-// multiplies the Mac's by the magnification of one screen or another: `unit` takes that back.
-
-fn unit(scale: f64) -> f64 {
-    if cfg!(target_os = "macos") { scale } else { 1.0 }
-}
-/// How many of these units a point is.
-fn zoom(m: &Monitor) -> f64 {
-    m.scale_factor() / unit(m.scale_factor())
-}
-
-fn area(m: &Monitor) -> [f64; 4] {
-    let (a, k) = (m.work_area(), unit(m.scale_factor()));
-    [f64::from(a.position.x) / k, f64::from(a.position.y) / k, f64::from(a.size.width) / k, f64::from(a.size.height) / k]
-}
-
-fn rect(w: &WebviewWindow) -> Option<Rect> {
-    let (p, s, k) = (w.outer_position().ok()?, w.outer_size().ok()?, unit(w.scale_factor().ok()?));
-    Some(Rect { x: f64::from(p.x) / k, y: f64::from(p.y) / k, w: f64::from(s.width) / k, h: f64::from(s.height) / k })
-}
-
-fn put(w: &WebviewWindow, r: &Rect, zoom: f64) {
-    if rect(w).is_some_and(|now| [now.x - r.x, now.y - r.y, now.w - r.w, now.h - r.h].iter().all(|d| d.abs() < 1.0)) {
-        return;
-    }
-    let _ = w.set_size(LogicalSize::new(r.w / zoom, r.h / zoom));
-    let _ = if cfg!(target_os = "macos") {
-        w.set_position(LogicalPosition::new(r.x, r.y))
-    } else {
-        w.set_position(PhysicalPosition::new(r.x.round() as i32, r.y.round() as i32))
-    };
-}
-
 /// For tests: a pointer (and whether its button is down) in the place of the real one.
 #[cfg(feature = "pointer")]
 pub static POINTER: Mutex<Option<(f64, f64, bool)>> = Mutex::new(None);
@@ -153,29 +121,12 @@ fn cursor(app: &AppHandle) -> Option<(f64, f64)> {
     if let Some((x, y, _)) = *POINTER.lock() {
         return Some((x, y));
     }
-    let (p, k) = (app.cursor_position().ok()?, unit(app.primary_monitor().ok()??.scale_factor()));
-    Some((p.x / k, p.y / k))
-}
-
-fn monitor_at(app: &AppHandle, x: f64, y: f64) -> Option<Monitor> {
-    let has = |m: &Monitor| {
-        let (p, s, k) = (m.position(), m.size(), unit(m.scale_factor()));
-        let (px, py) = (f64::from(p.x) / k, f64::from(p.y) / k);
-        x >= px && y >= py && x < px + f64::from(s.width) / k && y < py + f64::from(s.height) / k
-    };
-    app.available_monitors().ok()?.into_iter().find(has)
-}
-
-fn find(app: &AppHandle, name: &str) -> Option<Monitor> {
-    let all = app.available_monitors().ok()?;
-    let named = all.iter().find(|m| !name.is_empty() && m.name().is_some_and(|n| n == name)).cloned();
-    named.or_else(|| app.primary_monitor().ok().flatten()).or_else(|| all.into_iter().next())
+    screen::cursor(app)
 }
 
 impl Tab {
     fn wish(&self, s: &Spot, m: &Monitor) -> Wish {
-        let k = zoom(m);
-        Wish { app: self.app.into(), edge: s.edge.clone(), area: area(m), ratio: s.ratio, long: (LONG * k).round(), short: (SHORT * k).round(), moved: s.moved, rank: self.rank }
+        screen::wish(self.app, self.rank, m, &s.edge, s.ratio, s.moved)
     }
 }
 
