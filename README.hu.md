@@ -1,0 +1,122 @@
+# Perecix Capture
+
+[In English](README.md)
+
+Képet készít egy területről, egy ablakról, a képernyőről vagy egy teljes weboldalról, aztán rajzolhatsz rá, kivehetsz egy
+sávot a közepéből, tépetté teheted a szélét, és szép háttérre teheted. Windowsra és macOS-re, Chrome-bővítménnyel. Magyarul
+és angolul. A képek a gépeden maradnak.
+
+- `crates/capture-core` – a képek könyvtára, a `.pcapture` fájl és a fájlnevek (Rust, tesztekkel)
+- `crates/capture-screen` – a képernyő vagy egy ablak képe, mindkét rendszeren
+- `app/src-tauri` – az alkalmazás (Tauri 2): kijelölés a kimerevített képen, gyorsbillentyűk, tálcaikon, könyvtár, frissítés
+- `app/src` – a felület (Svelte + TypeScript); az `editor` mappában lévő szerkesztő ugyanaz az appban és a bővítményben
+- `app/extension` – a Chrome-bővítmény
+- `.github/workflows` – a GitHub ezekkel építi, próbálja ki és adja ki őket
+
+## Telepítés
+
+### Windows
+
+1. A **Releases** oldalról (https://github.com/gyorgyreti/perecix-capture/releases/latest) töltsd le a
+   `Perecix.Capture_…_x64-setup.exe`-t, és indítsd el. A program nincs aláírva, ezért a Windows (SmartScreen) elsőre
+   figyelmeztet: **További információ → Futtatás mindenképp**.
+2. Rendszergazdai jog nem kell: a saját felhasználód mappájába települ (`%LOCALAPPDATA%\Perecix Capture`).
+
+### macOS (14-től, Apple Silicon és Intel)
+
+1. A **Releases** oldalról töltsd le a `.dmg`-t, nyisd meg, és húzd a **Perecix Capture**-t az **Applications** mappára.
+2. **Első indítás:** a program nincs Apple-tanúsítvánnyal aláírva. Kattints duplán → **Kész**, majd
+   **Rendszerbeállítások → Adatvédelem és biztonság** → **Megnyitás mindenképp**. Ezt csak egyszer kell.
+3. **Engedély:** az első képnél a macOS megkérdezi, láthatja-e az app a képernyőt. Kapcsold be a Perecix Capture-t a
+   **Rendszerbeállítások → Adatvédelem és biztonság → Képernyő- és rendszerhang-felvétel** részben, majd indítsd újra az
+   appot. Ha a macOS szerint megvan az engedély, de a képek üresek, az app beállításaiban ott van **Az engedély javítása**.
+
+### Chrome
+
+1. A **Releases** oldalról töltsd le a `perecix-capture-extension-….zip`-et, és csomagold ki egy olyan mappába, amely ott is
+   marad.
+2. Nyisd meg a `chrome://extensions` oldalt, kapcsold be a **Fejlesztői módot**, kattints a **Kicsomagolt bővítmény
+   betöltése** gombra, és válaszd ki a mappát.
+
+A bővítmény csak akkor lát egy lapot, amikor azon a lapon rákattintasz. Így telepítve nem frissíti magát.
+
+### Frissítés
+
+Az app induláskor és 6 óránként megnézi, van-e újabb változat, és csak a saját aláírókulcsával készült frissítést fogadja
+el. A képek és a beállítások megmaradnak.
+
+## Használat
+
+Az app a tálcán ül (Macen a menüsorban).
+
+| | |
+|---|---|
+| Ctrl+Shift+1 | terület |
+| Ctrl+Shift+2 | ablak |
+| Ctrl+Shift+3 | képernyő |
+| Ctrl+Shift+4 | a legutóbbi terület újra |
+| Ctrl+Shift+5 | mindezek egy sávban |
+| Ctrl+Shift+6 | a vágólapon lévő kép a szerkesztőben |
+
+A **Beállítások → Gyorsbillentyűk** résznél mást is választhatsz, vagy kikapcsolhatod őket.
+
+- **Kijelölés közben** a képernyő ki van merevítve. A nyilak képpontonként mozgatják a kijelölést, Shifttel a méretét
+  állítják; az Enter elkészíti, az Esc megszakítja.
+- **Utána** egy kis előnézet jelenik meg a sarokban: másolhatod, mentheted, szerkesztheted, vagy áthúzhatod egy másik
+  programba. A beállításokban választhatod azt is, hogy rögtön a szerkesztő nyíljon meg, vagy a kép csak a vágólapra
+  kerüljön.
+- **A szerkesztőben** később is minden módosítható, mentés után is. Az alsó sávból húzz egy korábbi képet a képre, ha mellé
+  vagy rá akarod tenni. A **Sáv kivétele** egy sávot vesz ki a középből, egyenes, tépett vagy hullámos széllel.
+- **A Kitakarás** egy színnel fedi el, ami alatta van, és a mentett képben semmi nem marad belőle. Az elmosás és a mozaik
+  csak dísznek való: ami alattuk van, az néha kitalálható.
+- **Mentés:** PNG, JPG, WebP vagy PDF (egy hosszú oldal vagy A4-es lapok), a választott mappába (`Képek/Perecix Capture`).
+  Minden kép a könyvtárban is ott van, a mappa `Library` részében, `.pcapture` fájlként: Windowson és Macen is megnyílik.
+  Ez az eredeti képet őrzi, azt is, amit letakartál vagy levágtál, ezért másnak a mentett képet küldd, ne ezt a fájlt.
+
+## Fejlesztés
+
+Rust, Node.js 22 és a [Tauri előfeltételei](https://v2.tauri.app/start/prerequisites/) kellenek hozzá.
+
+```
+cd app
+npm install
+npx tauri dev                 # futtatás
+npm run check && npm test     # a felület ellenőrzése
+npm run build && cargo test --workspace
+npm run build:extension       # a bővítmény, az app/extension/dist mappába
+```
+
+**A valódi app és a valódi bővítmény kipróbálása** (soha nem látják a képernyődet és a saját képeidet):
+
+```
+cd app && npm run build && cd ..
+cargo build -p perecix-capture --features drive,tauri/custom-protocol
+python3 app/test/drive.py target/debug/perecix-capture      # az app, mintaképernyővel
+node app/test/extension.mjs                                  # a bővítmény, üres Chrome-ban
+```
+
+- **A felület böngészőben:** `npm run dev`, majd `http://localhost:1440/demo/` (a szerkesztő) és `/demo/app.html?window=main`.
+- **Szövegek:** a felületé az `app/src/lib/messages.ts`-ben, a menüké és a hibáké az `app/src-tauri/src/i18n.rs`-ben, a
+  bővítmény sajátjai az `app/extension/public/_locales` mappában. Minden szöveg kell mindkét nyelven. A kódban minden más
+  angol.
+- **Ikonok:** a `python3 app/icons.py` mindet az `app/icon.svg`-ből készíti.
+- **Arculat:** a logó és a színek szabályai a [perecix](https://github.com/gyorgyreti/perecix) tárhely README-jében vannak.
+
+### Kiadás
+
+1. A pull requestben emeld a verziót: `python3 .github/scripts/version.py 1.2.3`.
+2. A **Build** workflow elkészíti és kipróbálja a telepítőket és a bővítményt. Ha zöld, mehet a `main`-be.
+3. Told fel a `v<verzió>` címkét a `main`-en. A **Release** workflow pontosan azokat a fájlokat adja ki, amelyeket a Build
+   kipróbált, és aláírja a frissítési csomagokat.
+
+**Melyik szám nő** (X.Y.Z): X, ha valami megszokott nem működik tovább, vagy a képeket az előző változat már nem tudja
+megnyitni; Y új funkciónál; Z javításnál és szövegváltozásnál.
+
+**A Mac tanúsítványa:** a macOS az app aláírásából jegyzi meg, ki láthatja a képernyőt. Ezért minden változatot ugyanazzal a
+saját tanúsítvánnyal írunk alá (a `MAC_CERTIFICATE` titok egy `.p12` base64-ben, mellette a `MAC_CERTIFICATE_PASSWORD`), és
+a `mac-installer.sh` csak azt fogadja el, amelyik a `.github/mac-certificate.sha1`-ben van. Másikkal mindenkinek újra meg
+kellene adnia az engedélyt.
+
+## Licenc
+
+MIT

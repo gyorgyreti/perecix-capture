@@ -1,0 +1,182 @@
+# Tests, the installers and the extension, and trials on clean machines, all side by side. A release (release.yml) publishes
+# these very files, so nothing is built twice: content that has passed once (a pull request) is not built again when it
+# gets to main or is released.
+# The installers are at the run's page, under "Artifacts" (signed in to GitHub).
+name: Build
+
+on:
+  pull_request:
+    paths-ignore: ["**.md"]
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      key: ${{ steps.plan.outputs.key }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: plan
+        run: |
+          key=$(.github/scripts/tested.sh key); echo "key=$key" >> "$GITHUB_OUTPUT"
+          build=yes
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            run=$(.github/scripts/tested.sh find "$key")
+            if [ -n "$run" ]; then
+              build=no; echo "::notice title=Already tried::https://github.com/$GITHUB_REPOSITORY/actions/runs/$run"
+            fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  extension:
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci
+        working-directory: app
+      - name: Check and tests of the interface
+      - run: python3 ../.github/scripts/version.py && npm run check && npm test
+        working-directory: app
+      - name: The extension in Chrome
+        working-directory: app
+        run: |
+          npm run build:extension
+          mkdir -p ../screenshots
+          CHROME=$(command -v google-chrome) node test/extension.mjs ../screenshots
+          cd extension/dist && zip -qr "../../../perecix-capture-extension-$(jq -r .version manifest.json).zip" .
+      - uses: actions/upload-artifact@v5
+        with: { name: Perecix-Capture-extension, path: "*.zip", if-no-files-found: error }
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: screenshots-extension, path: screenshots }
+
+  windows:
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
+      - name: Installer (NSIS)
+        shell: bash
+        run: cd app && npm ci && npx tauri build --bundles nsis
+      - uses: actions/upload-artifact@v5
+        with: { name: Perecix-Capture-windows, path: "target/release/bundle/nsis/*-setup.exe", if-no-files-found: error }
+      - name: Install, start, uninstall
+        timeout-minutes: 5
+        shell: pwsh
+        run: .github/scripts/windows-trial.ps1 -Setup (Get-ChildItem target\release\bundle\nsis\*-setup.exe | Select-Object -First 1).FullName
+
+  windows-tests:
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps: &tests
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
+      - name: Interface
+        shell: bash
+        run: cd app && npm ci && npm run build
+      - name: Tests
+        run: cargo test --workspace --features perecix-capture/drive,tauri/custom-protocol
+      - name: The app that obeys the test
+        run: cargo build -p perecix-capture --features drive,tauri/custom-protocol
+      - name: The app, with sample screens
+        timeout-minutes: 5
+        shell: bash
+        run: mkdir -p screenshots && python app/test/drive.py target/debug/perecix-capture screenshots
+      - name: The app, with the machine's own screen
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: bash
+        run: python app/test/drive.py --real target/debug/perecix-capture screenshots
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: "screenshots-${{ runner.os }}", path: screenshots }
+
+  macos-tests:
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps: *tests
+
+  # One installer for both kinds of Mac. A pull request from a fork does not get the certificate: it can be looked at, but
+  # not released.
+  macos:
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+      MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
+      - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
+      - name: Installer (.dmg)
+        run: |
+          (cd app && npm ci)
+          .github/scripts/mac-installer.sh ${{ env.MAC_CERTIFICATE == '' && '--unsigned' || '' }}
+      - name: Trial start
+        run: |
+          hdiutil verify -quiet target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          mkdir trial && tar -xzf target/*.app.tar.gz -C trial
+          "trial/Perecix Capture.app/Contents/MacOS/perecix-capture" & pid=$!
+          sleep 12; kill -0 $pid || { echo "::error title=Trial::the app has quit"; exit 1; }
+          kill $pid
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Perecix-Capture-mac${{ env.MAC_CERTIFICATE == '' && '-unsigned' || '' }}
+          path: |
+            target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            target/*.app.tar.gz
+          if-no-files-found: error
+
+  # Everything has passed: from now on this content can be released.
+  tested:
+    needs: [plan, extension, windows, windows-tests, macos-tests, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: date > passed
+      - uses: actions/upload-artifact@v5
+        with: { name: "tested-${{ needs.plan.outputs.key }}", path: passed, overwrite: true }

@@ -2,10 +2,13 @@
 
 cargo build -p perecix-capture --features drive
 python3 app/test/drive.py target/debug/perecix-capture [folder for the pictures of the windows]
+
+With --real as the first word it captures the machine's own screen and uses its clipboard: for GitHub's machines.
 """
 import json, os, pathlib, struct, subprocess, sys, tempfile, threading, time, zlib
 
-EXE, SHOTS = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None
+REAL = "--real" in sys.argv
+EXE, SHOTS = [*(a for a in sys.argv[1:] if not a.startswith("--")), None, None][:2]
 MAC = sys.platform == "darwin"
 # A small "screen" in the corner of the real one, so that the test does not cover the whole of it.
 W, H, SCALE = 900, 600, 2 if MAC else 1
@@ -26,7 +29,7 @@ def pixel(x, y):
 
 class App:
     def __init__(self, folder):
-        env = {**os.environ, "PERECIX_CAPTURE_SAMPLE": str(folder / "sample"), "PERECIX_CAPTURE_DATA": str(folder / "data")}
+        env = {**os.environ, "PERECIX_CAPTURE_DATA": str(folder / "data"), **({} if REAL else {"PERECIX_CAPTURE_SAMPLE": str(folder / "sample")})}
         self.p = subprocess.Popen([EXE, "--autostart"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
         self.answers, self.lock = [], threading.Condition()
         threading.Thread(target=self.read, daemon=True).start()
@@ -184,4 +187,96 @@ def main():
         print(f"{len(done)} checks passed")
 
 
-main()
+# A window with four colours, in a program of its own.
+COLORS = [(200, 30, 40), (30, 160, 60), (40, 60, 210), (240, 200, 20)]
+WINDOW = f"""
+import tkinter as tk
+w = tk.Tk(); w.title("Four colours"); w.geometry("400x300+200+150"); w.attributes("-topmost", True); w.resizable(False, False)
+for i, c in enumerate({COLORS}): tk.Frame(w, bg="#%02x%02x%02x" % c).place(relx=i % 2 / 2, rely=i // 2 / 2, relwidth=.5, relheight=.5)
+w.update(); print(w.winfo_rootx(), w.winfo_rooty(), w.winfo_screenwidth(), w.winfo_screenheight(), flush=True); w.mainloop()
+"""
+
+
+def real():
+    """The real screen, with a real window on it, and the real clipboard."""
+    import tkinter
+    with tempfile.TemporaryDirectory() as d:
+        folder = pathlib.Path(d)
+        (folder / "data").mkdir()
+        pictures = folder / "pictures"
+        off = dict.fromkeys(["area", "window", "screen", "again", "bar", "clipboard"], "")
+        (folder / "data" / "settings.json").write_text(json.dumps({"language": "en", "folder": str(pictures), "hotkeys": off, "also_copy": True}))
+        other = subprocess.Popen([sys.executable, "-c", WINDOW], stdout=subprocess.PIPE, text=True)
+        x, y, w, h = map(int, other.stdout.readline().split())
+        time.sleep(1)
+        app = App(folder)
+        reader = tkinter.Tk()
+        reader.withdraw()
+        library = lambda: len(list((pictures / "Library").rglob("*.pcapture")))
+
+        def saved(name):
+            """Saves the picture of the preview, and gives a function that tells its colours."""
+            before = set(pictures.glob("*.png"))
+            app.until("the preview", lambda: app.visible("preview") and app.js("preview", "document.querySelector('img')?.naturalWidth > 0"))
+            assert app.js("preview", click("Save"))
+            new = app.until("the saved picture", lambda: set(pictures.glob("*.png")) - before).pop()
+            time.sleep(.3)
+            p = tkinter.PhotoImage(master=reader, file=str(new))
+            if SHOTS:
+                (pathlib.Path(SHOTS) / f"real-{name}.png").write_bytes(new.read_bytes())
+            print("   ", new.name, p.width(), p.height())
+            return p
+
+        def four(p, left, top, what):
+            for i, c in enumerate(COLORS):
+                got = p.get(left + 100 + i % 2 * 200, top + 75 + i // 2 * 150)
+                assert max(abs(a - b) for a, b in zip(got, c)) < 12, f"{what}: {got} instead of {c}"
+
+        done = []
+        def check(name):
+            done.append(name)
+            print("ok:", name)
+
+        try:
+            app.until("the overlay's page", lambda: app.js("overlay-0", "!!document.querySelector('.all')"))
+            app.ask(start="screen")
+            p = saved("screen")
+            assert (p.width(), p.height()) == (w, h), (p.width(), p.height(), w, h)
+            four(p, x, y, "the screen")
+            check("the whole screen")
+
+            app.ask(start="window")
+            app.until("the overlay", lambda: app.visible("overlay-0"))
+            app.js("overlay-0", drag((x + 50, y + 50), (x + 50, y + 50)))
+            app.until("the second picture", lambda: library() == 2)
+            p = saved("window")
+            assert 400 <= p.width() <= 420 and 300 < p.height() < 360, (p.width(), p.height())
+            four(p, (p.width() - 400) // 2, p.height() - 300 - (p.width() - 400) // 2, "the window")
+            check("one window, by itself")
+
+            app.ask(start="area")
+            app.until("the overlay", lambda: app.visible("overlay-0"))
+            app.js("overlay-0", drag((x, y), (x + 400, y + 300)))
+            app.js("overlay-0", press("Enter"))
+            app.until("the third picture", lambda: library() == 3)
+            p = saved("area")
+            assert (p.width(), p.height()) == (400, 300), (p.width(), p.height())
+            four(p, 0, 0, "the area")
+            check("an area, to the pixel")
+
+            app.ask(start="clipboard")
+            app.until("the fourth picture", lambda: library() == 4)
+            app.until("the editor", lambda: app.visible("main") and app.js("main", "document.querySelector('main canvas')?.width > 0"))
+            app.until("its size", lambda: app.js("main", "document.body.innerText.includes('400 × 300')"))
+            check("it was on the clipboard too, and opens from there in the editor")
+        finally:
+            other.kill()
+            app.p.stdin.close()
+            try:
+                app.p.wait(10)
+            except subprocess.TimeoutExpired:
+                app.p.kill()
+        print(f"{len(done)} checks passed")
+
+
+(real if REAL else main)()

@@ -1,0 +1,121 @@
+# Perecix Capture
+
+[Magyarul](README.hu.md)
+
+Takes a picture of an area, a window, the screen or a whole web page, then you can draw on it, cut a band out of its middle,
+tear its edge and put it on a nice background. For Windows and macOS, with an extension for Chrome. Available in English
+and Hungarian. The pictures stay on your computer.
+
+- `crates/capture-core`: the library of pictures, the `.pcapture` file and the names of the files (Rust, with tests)
+- `crates/capture-screen`: takes the picture of the screen or of one window, on both systems
+- `app/src-tauri`: the app (Tauri 2): selecting on the frozen screen, hotkeys, tray icon, library, update
+- `app/src`: the interface (Svelte + TypeScript); the editor in `editor` is the same in the app and in the extension
+- `app/extension`: the Chrome extension
+- `.github/workflows`: GitHub builds, tries and releases them with these
+
+## Installing
+
+### Windows
+
+1. Download `Perecix.Capture_…_x64-setup.exe` from the **Releases** page
+   (https://github.com/gyorgyreti/perecix-capture/releases/latest) and start it. The app is not signed, so Windows
+   (SmartScreen) warns the first time: **More info → Run anyway**.
+2. No administrator rights are needed: it is installed into your own user folder (`%LOCALAPPDATA%\Perecix Capture`).
+
+### macOS (14 or newer, Apple silicon and Intel)
+
+1. Download the `.dmg` from the **Releases** page, open it, and drag **Perecix Capture** onto the **Applications** folder.
+2. **First start:** the app is not signed with an Apple certificate. Double-click it → **Done**, then **System Settings →
+   Privacy & Security** → **Open Anyway**. This is needed only once.
+3. **Permission:** at the first picture macOS asks whether the app may see the screen. Turn on Perecix Capture in **System
+   Settings → Privacy & Security → Screen & System Audio Recording**, then start the app again. If macOS says it is allowed
+   but the pictures are empty, use **Repair the permission** in the app's settings.
+
+### Chrome
+
+1. Download `perecix-capture-extension-….zip` from the **Releases** page and unpack it into a folder that stays there.
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose the folder.
+
+The extension sees a tab only when you click it on that tab. It does not update itself while it is installed this way.
+
+### Updating
+
+The app looks for a newer version at start and every 6 hours, and accepts only an update made with its own signing key. The
+pictures and the settings are kept.
+
+## Using it
+
+The app sits in the tray (on a Mac in the menu bar).
+
+| | |
+|---|---|
+| Ctrl+Shift+1 | an area |
+| Ctrl+Shift+2 | a window |
+| Ctrl+Shift+3 | the screen |
+| Ctrl+Shift+4 | the area of last time again |
+| Ctrl+Shift+5 | all of these in one bar |
+| Ctrl+Shift+6 | the picture on the clipboard, in the editor |
+
+Others can be chosen, or turned off, in **Settings → Shortcuts**.
+
+- **While selecting** the screen is frozen. The arrow keys move the selection by a pixel, with Shift they change its size;
+  Enter takes it, Esc cancels.
+- **After it** a small preview appears in the corner: copy, save, edit, or drag it into another program. The settings can
+  open the editor at once, or put the picture on the clipboard without anything else.
+- **In the editor** everything can be changed later too, also after saving. Drag an earlier picture from the strip at the
+  bottom onto the picture to put it beside or on it. **Cut out** takes a band out of the middle, with a straight, torn or
+  wavy edge.
+- **Cover** hides what is under it with a solid colour, and in the saved picture nothing of it is left. Blur and mosaic are
+  only for the look: what is under them can sometimes be guessed.
+- **Saving:** PNG, JPG, WebP or PDF (one long page, or A4 pages), into the chosen folder (`Pictures/Perecix Capture`). Every
+  capture is also in the library, in the folder's `Library` part, as a `.pcapture` file: it opens on Windows and on a Mac.
+  It keeps the original picture, also what is covered or cut off, so send the saved picture to others, not this file.
+
+## Development
+
+It needs Rust, Node.js 22 and [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```
+cd app
+npm install
+npx tauri dev                 # run
+npm run check && npm test     # check the interface
+npm run build && cargo test --workspace
+npm run build:extension       # the extension, into app/extension/dist
+```
+
+**Trying the real app and the real extension** (they never see your screen or your own pictures):
+
+```
+cd app && npm run build && cd ..
+cargo build -p perecix-capture --features drive,tauri/custom-protocol
+python3 app/test/drive.py target/debug/perecix-capture      # the app, with sample screens
+node app/test/extension.mjs                                  # the extension, in an empty Chrome
+```
+
+- **Interface in a browser:** `npm run dev`, then `http://localhost:1440/demo/` (the editor) and `/demo/app.html?window=main`.
+- **Texts:** the interface's are in `app/src/lib/messages.ts`, those of the menus and errors in
+  `app/src-tauri/src/i18n.rs`, the extension's own in `app/extension/public/_locales`. Every text is needed in both
+  languages. Everything else in the code is in English.
+- **Icons:** `python3 app/icons.py` makes all of them from `app/icon.svg`.
+- **Brand:** the rules of the logo and the colours are in the README of the
+  [perecix](https://github.com/gyorgyreti/perecix) repository.
+
+### Releasing
+
+1. In the pull request, raise the version: `python3 .github/scripts/version.py 1.2.3`.
+2. The **Build** workflow makes and tries the installers and the extension. Once it is green, merge.
+3. Push the tag `v<version>` on `main`. The **Release** workflow publishes the very files that Build has tried, and signs
+   the update packages.
+
+**Which number goes up** (X.Y.Z): X if something people are used to stops working or their pictures can no longer be opened by
+the version before; Y for a new feature; Z for fixes and for changes of texts.
+
+**The Mac's certificate:** macOS remembers by the app's signature who may see the screen. So every version is signed with
+the same certificate of our own (the secrets `MAC_CERTIFICATE`, a `.p12` in base64, and `MAC_CERTIFICATE_PASSWORD`), and
+`mac-installer.sh` accepts no other than the one in `.github/mac-certificate.sha1`. With another one everybody would have to
+give the permission again.
+
+## Licence
+
+MIT
