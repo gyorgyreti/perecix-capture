@@ -133,10 +133,11 @@ jobs:
         if: always()
         with: { name: "screenshots-${{ runner.os }}", path: screenshots }
 
+  # On Intel ones: GitHub has too few Apple silicon machines, and gives a job up after a quarter of an hour.
   macos-tests:
     needs: plan
     if: needs.plan.outputs.build == 'yes'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps: *tests
 
@@ -145,7 +146,7 @@ jobs:
   macos:
     needs: plan
     if: needs.plan.outputs.build == 'yes'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     env:
       MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
