@@ -2,7 +2,8 @@
 
 import { layout, savedSize, type Doc } from './doc';
 import { makePdf, type Page } from './pdf';
-import { canvas, FONT, renderSaved, type Assets } from './render';
+import { canvas, renderSaved, type Assets } from './render';
+import { FONT } from './text';
 
 export type Format = 'png' | 'jpg' | 'webp' | 'pdf';
 export type PdfKind = 'one' | 'a4';

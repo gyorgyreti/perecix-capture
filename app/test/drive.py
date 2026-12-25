@@ -148,6 +148,14 @@ def main():
             app.shot("main", "editor")
             check("the editor opens")
 
+            assert app.js("main", click("Text"))
+            app.until("the text's settings", lambda: app.js("main", "!!document.querySelector('aside .head')"))
+            app.js("main", "document.querySelector('aside .head').click(), 1")
+            app.until("the fonts of the computer", lambda: app.js("main", "[...document.querySelectorAll('aside .list button')].some((b) => b.textContent.trim() === 'Arial') && document.querySelectorAll('aside .list button').length > 20"))
+            app.shot("main", "fonts")
+            app.js("main", "document.querySelector('aside .head').click(), 1")
+            check("a text can have any font of the computer")
+
             app.ask(start="window")
             app.until("the overlay", lambda: app.visible("overlay-0"))
             app.js("overlay-0", drag((300, 200), (300, 200)))

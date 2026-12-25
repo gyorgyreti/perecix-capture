@@ -16,8 +16,9 @@
   import Icon from '../lib/Icon.svelte';
   import { bendOf, contentToOut, corners, intersect, landing, layout, moveShape, outToContent, withShapes, type Doc, type Point, type Rect, type Shape } from './doc';
   import { cursorOf, dragHandle, handles, hits, shapeAt, straightened, type Handle } from './hit';
-  import { boxOf, bubblePad, FONT, inkOn, render } from './render';
+  import { boxOf, render } from './render';
   import type { Drawing, Editor } from './state.svelte';
+  import { cornersOf, fontOf, fromBox, inkOn, isText, LINE_HEIGHT, textBox } from './text';
 
   let { ed, dragged = null, panKey = false }: { ed: Editor; dragged?: Dragged | null; panKey?: boolean } = $props();
 
@@ -168,7 +169,8 @@
     | { kind: 'move'; from: Doc; base: Doc; id: string; p: Point; moved: boolean }
     | { kind: 'lift'; p: Point; leave: boolean }
     | { kind: 'select'; p: Point }
-    | { kind: 'handle'; from: Doc; id: string; h: Handle }
+    /** `off`: how far from the edge itself it was grabbed. */
+    | { kind: 'handle'; from: Doc; id: string; h: Handle; off: Point }
     | { kind: 'draw'; from: Doc; shape: Shape; p: Point; x: number; y: number }
     | { kind: 'band'; p: Point };
   let drag: Drag | null = null;
@@ -183,10 +185,18 @@
     if (zoom !== null) pan = [x - (W - l.outW * z) / 2, y - (H - l.outH * z) / 2];
   }
 
+  /** The frame of a text keeps this far from the letters. */
+  const AWAY = 7;
   /** The handles of the selected shape; the ones on the sides only where there is room for them. */
   const grips = $derived.by(() => {
     const s = ed.shape;
     if (!s || !l) return [];
+    if (isText(s.k)) {
+      const all = handles(s, AWAY / z).map(([h, p]) => ({ h, p: toScreen(p) })), high = all.find((q) => q.h === 'turn')?.p, wide = textBox(s).w * z;
+      // Where the one that turns it would be out of sight, it is on the other side.
+      const low = !!high && (high[0] < 8 || high[1] < 8 || high[0] > W - 8 || high[1] > H - 8);
+      return all.filter(({ h }) => h !== (low ? 'turn' : 'turnLow') && !((h === 'n' || h === 's') && wide < 24));
+    }
     const [, , w, h] = screenBox(boxOf(s));
     const long = Math.hypot(s.x2 - s.x1, s.y2 - s.y1) * z;
     return handles(s).filter(([k]) => !((k === 'c1' || k === 'c2') && !s.bend && long < 60) && !(((k === 'n' || k === 's') && w < 44) || ((k === 'e' || k === 'w') && h < 44))).map(([h, p]) => ({ h, p: toScreen(p) }));
@@ -195,7 +205,12 @@
   function handleAt(e: PointerEvent): Handle | null {
     if (!box) return null;
     const r = box.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-    return [...grips].reverse().find(({ p }) => Math.hypot(p[0] - x, p[1] - y) < 10)?.h ?? null;
+    let best: Handle | null = null, least = 10;
+    for (const { h, p } of grips) {
+      const d = Math.hypot(p[0] - x, p[1] - y);
+      if (d <= least) [best, least] = [h, d];
+    }
+    return best;
   }
 
   function down(e: PointerEvent) {
@@ -208,10 +223,12 @@
       drag = { kind: 'pan', x: e.clientX, y: e.clientY };
       return;
     }
-    const p = toPicture(e), doc = ed.doc, tool = ed.tool, h = handleAt(e);
+    const doc = ed.doc, tool = ed.tool, h = handleAt(e);
+    let p = toPicture(e);
     if (h && ed.shape) {
       hold(p);
-      drag = { kind: 'handle', from: doc, id: ed.shape.id, h };
+      const edge = /^[nesw]+$/.test(h) && handles(ed.shape).find(([k]) => k === h)?.[1];
+      drag = { kind: 'handle', from: doc, id: ed.shape.id, h, off: edge ? [p[0] - edge[0], p[1] - edge[1]] : [0, 0] };
       return;
     }
     if (tool === 'crop' || tool === 'band') {
@@ -230,7 +247,7 @@
     }
     // The shape made just now can be moved without changing to another tool.
     const free = tool === 'cursor' || tool === 'size' || tool === 'fx';
-    const under = free ? shapeAt(doc, p, slack) : ed.shape && hits(ed.shape, p, slack) ? ed.shape : tool === 'text' || tool === 'bubble' ? textAt(doc, p) : null;
+    const under = free ? shapeAt(doc, p, slack) : ed.shape && hits(ed.shape, p, slack) ? ed.shape : isText(tool) ? textAt(doc, p) : null;
     if (under) {
       let id = under.id, base = doc;
       if (e.altKey) {
@@ -249,13 +266,18 @@
       return;
     }
     // The click that ends a text does not begin a new one.
-    if (wasWriting && (tool === 'text' || tool === 'bubble')) return;
+    if (wasWriting && isText(tool)) return;
+    if (tool === 'text') {
+      // Beside the picture what is written would not be seen.
+      const o = contentToOut(l!, p);
+      p = outToContent(l!, [Math.max(0, Math.min(l!.w, o[0])), Math.max(0, Math.min(l!.h, o[1]))]);
+    }
     const s = ed.make(tool as Drawing, p);
     drag = { kind: 'draw', from: doc, shape: s, p, x: e.clientX, y: e.clientY };
     if (s.k === 'step' || s.k === 'text') draw(e);
   }
 
-  const textAt = (doc: Doc, p: Point) => [...doc.shapes].reverse().find((s) => (s.k === 'text' || s.k === 'bubble') && hits(s, p, slack)) ?? null;
+  const textAt = (doc: Doc, p: Point) => [...doc.shapes].reverse().find((s) => isText(s.k) && hits(s, p, slack)) ?? null;
 
   function draw(e: PointerEvent) {
     if (drag?.kind !== 'draw') return;
@@ -264,10 +286,12 @@
     if (s.k === 'pen') s = { ...s, pts: [...s.pts!, q], x2: q[0], y2: q[1] };
     else if (s.k === 'step') s = { ...s, x1: q[0], y1: q[1], x2: q[0], y2: q[1] };
     else if (s.k === 'text') {
-      const size = s.size!;
-      s = { ...s, x1: q[0], y1: q[1] - size * 0.62, x2: q[0], y2: q[1] };
+      const size = s.size!, [x, y, w, h] = corners({ x1: p[0], y1: p[1], x2: q[0], y2: q[1] }), { box: _, ...free } = s;
+      // A click begins a text that is as wide as what is written; dragging gives it a box.
+      s = w * z > 16 ? { ...s, x1: x, y1: y, x2: x, y2: y, box: [Math.max(size, w), h > size * LINE_HEIGHT * 1.5 ? h : 0] }
+        : { ...free, x1: p[0] - textBox(free).x, y1: p[1] - textBox(free).y - size * 0.62, x2: p[0], y2: p[1] };
     } else if (s.k === 'bubble') {
-      const [px, py] = bubblePad(s.size!), far = Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 24;
+      const { x: px, y: py } = textBox(s), far = Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 24;
       // Pressed where it points to, released where the text goes.
       s = { ...s, x1: q[0] - px, y1: q[1] - py - s.size! * 0.62, x2: q[0], y2: q[1], tail: far ? p : [q[0], q[1] + s.size! * 3] };
     } else {
@@ -312,7 +336,7 @@
       g.moved = true;
       if (e.shiftKey) Math.abs(dx) > Math.abs(dy) ? (dy = 0) : (dx = 0);
       ed.show(change(g.base, g.id, (s) => moveShape(s, dx, dy)));
-    } else if (g.kind === 'handle') ed.show(change(g.from, g.id, (s) => dragHandle(s, g.h, p, e.shiftKey)));
+    } else if (g.kind === 'handle') ed.show(change(g.from, g.id, (s) => dragHandle(s, g.h, [p[0] - g.off[0], p[1] - g.off[1]], e.shiftKey)));
     else if (g.kind === 'draw') draw(e);
     else {
       const [x, y, w, h] = ed.doc.rect, q = g.kind === 'select' && e.shiftKey ? straightened('rect', g.p, p) : p, r = corners({ x1: g.p[0], y1: g.p[1], x2: q[0], y2: q[1] });
@@ -358,7 +382,7 @@
     ed.show({ ...g.from, shapes: [...g.from.shapes.filter((q) => q.id !== s.id), s] });
     ed.settle(g.from);
     ed.sel = s.id;
-    if (s.k === 'text' || s.k === 'bubble') write(s.id);
+    if (isText(s.k)) write(s.id);
   }
 
   function cancel() {
@@ -380,19 +404,29 @@
   function twice(e: MouseEvent) {
     if (!ed.doc) return;
     const s = shapeAt(ed.doc, toPicture(e), slack);
-    if (s && (s.k === 'text' || s.k === 'bubble')) void write(s.id);
+    if (s && isText(s.k)) void write(s.id);
   }
+  /** Back to the writing, after something was set in the panel. */
+  export const goOn = () => area?.focus();
   const written = $derived.by(() => {
     const s = ed.writing ? ed.shape : null;
     if (!s || !l) return null;
-    const size = s.size ?? 16, [px, py] = s.k === 'bubble' ? bubblePad(size) : [0, 0], [x, y, w, h] = boxOf(s), p = toScreen([x, y]);
-    return { t: s.t ?? '', x: p[0] + px * z, y: p[1] + py * z, w: (w - 2 * px + size) * z, h: (h - 2 * py) * z, size: size * z, weight: s.k === 'bubble' ? 600 : 700, caret: s.k === 'bubble' ? inkOn(s.c) : s.c };
+    const b = textBox(s), size = s.size ?? 16, boxed = !!s.box?.[0], align = s.align ?? 'left';
+    // Without a width of its own the field is wider than the text, so that it does not begin to scroll before that grows.
+    const more = boxed ? 0 : size, [x, y] = toScreen(fromBox(s, [b.x - more * { left: 0, center: 0.5, right: 1 }[align], b.y]));
+    // It has the size of the picture and is magnified: the rows break at the same letters as those that are drawn.
+    return {
+      t: s.t ?? '', w: b.width + more, h: b.rows.length * size * LINE_HEIGHT, caret: s.k === 'bubble' ? inkOn(s.c) : s.c,
+      css: `transform: translate(${x}px, ${y}px) rotate(${s.rot ?? 0}deg) scale(${z}); font: ${fontOf(s, `/${LINE_HEIGHT}`)}; text-align: ${align}; white-space: ${boxed ? 'pre-wrap' : 'pre'}`,
+    };
   });
 
   const marks = $derived.by(() => {
     const s = ed.shape;
     if (!s || !l) return null;
-    return { box: screenBox(boxOf(s)), frame: s.k !== 'arrow', bend: s.bend && [[s.x1, s.y1], ...bendOf(s), [s.x2, s.y2]].map((p) => toScreen(p as Point).join(' ')).join('L') };
+    const join = (p: Point[]) => p.map((q) => toScreen(q).join(' ')).join('L');
+    const turn = grips.find((q) => q.h === 'turn' || q.h === 'turnLow'), side = turn && grips.find((q) => q.h === (turn.h === 'turn' ? 'n' : 's'))?.p;
+    return { box: screenBox(boxOf(s)), frame: s.k !== 'arrow' && !isText(s.k), text: isText(s.k) && join(cornersOf(s, AWAY / z)), stem: turn && side && `${side.join(' ')}L${turn.p.join(' ')}`, bend: s.bend && [[s.x1, s.y1], ...bendOf(s), [s.x2, s.y2]].map((p) => toScreen(p as Point).join(' ')).join('L') };
   });
   const b = $derived(band && screenBox(band));
   const chosen = $derived(ed.area && screenBox(ed.area));
@@ -434,22 +468,24 @@
       {#if marks && !dragged}
         {#if marks.bend}<path class="under" d="M{marks.bend}" /><path class="bend" d="M{marks.bend}" />{/if}
         {#if marks.frame}<rect class="sel" x={marks.box[0] - 3} y={marks.box[1] - 3} width={marks.box[2] + 6} height={marks.box[3] + 6} rx="2" />{/if}
+        {#if marks.text}<path class="sel" d="M{marks.text}z" />{/if}
         {#if !ed.writing}
-          {#each grips as h (h.h)}<circle class={{ soft: h.h === 'c1' || h.h === 'c2' }} cx={h.p[0]} cy={h.p[1]} r="5.5" />{/each}
+          {#if marks.stem}<path class="stem" d="M{marks.stem}" />{/if}
+          {#each grips as h (h.h)}<circle class={{ soft: h.h === 'c1' || h.h === 'c2', turn: h.h.startsWith('turn') }} cx={h.p[0]} cy={h.p[1]} r="5.5" />{/each}
         {/if}
       {/if}
     </svg>
     {#if written}
       <textarea
         bind:this={area} value={written.t} spellcheck="false" aria-label={t('words')}
-        style="left: {written.x}px; top: {written.y}px; width: {written.w}px; height: {written.h}px; font: {written.weight} {written.size}px/1.25 {FONT}; caret-color: {written.caret}"
+        style="width: {written.w}px; height: {written.h}px; caret-color: {written.caret}; {written.css}"
         oninput={(e) => ed.update(ed.writing!, { t: e.currentTarget.value }, 'text')}
         onpointerdown={(e) => e.stopPropagation()}
         onkeydown={(e) => {
           e.stopPropagation();
           if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) ed.stopWriting();
         }}
-        onblur={() => ed.stopWriting()}
+        onblur={(e) => ed.setting || (e.relatedTarget as Element | null)?.closest('aside') || ed.stopWriting()}
       ></textarea>
     {/if}
     {#if dragged}
@@ -551,8 +587,19 @@
     fill: #2563eb;
     stroke: #ffffff;
   }
+  circle.turn {
+    fill: #1fa971;
+    stroke: #ffffff;
+  }
+  .stem {
+    stroke: #2563eb;
+    stroke-width: 1.5;
+  }
   textarea {
     position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
     display: block;
     margin: 0;
     padding: 0;
@@ -563,7 +610,9 @@
     color: transparent;
     resize: none;
     overflow: hidden;
-    white-space: pre;
+    text-rendering: geometricPrecision;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
     user-select: text;
     -webkit-user-select: text;
   }

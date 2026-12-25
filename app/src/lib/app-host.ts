@@ -47,6 +47,7 @@ export const appHost = (library: () => void): Host => ({
     const p = await api.pasted();
     return { text: p.text ?? undefined, picture: p.picture ? new Blob([await api.pastedPicture()], { type: PNG }) : undefined };
   },
+  fonts: api.fonts,
   library,
   onRecentChange: (f) => {
     const off = listen('library', f);

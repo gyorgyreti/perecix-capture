@@ -19,6 +19,8 @@ export type ShapeKind =
 export type End = 'none' | 'arrow' | 'sharp' | 'dot' | 'ring';
 export const ENDS: End[] = ['none', 'arrow', 'sharp', 'dot', 'ring'];
 export type CoverMode = 'solid' | 'blur' | 'mosaic';
+export type Align = 'left' | 'center' | 'right';
+export type Valign = 'top' | 'middle' | 'bottom';
 
 export interface Shape {
   id: string;
@@ -45,6 +47,24 @@ export interface Shape {
   t?: string;
   /** Letter height of a text, or the size of a step. */
   size?: number;
+  /** Text and bubble: the letters. Without `font` they are the system's, without `bold` they are bold. */
+  font?: string;
+  bold?: boolean;
+  italic?: boolean;
+  under?: boolean;
+  align?: Align;
+  valign?: Valign;
+  /** Their box, where it was dragged to another width or height; 0: as large as the text needs. */
+  box?: [w: number, h: number];
+  /** Space inside the box. */
+  pad?: number;
+  /** Turned around its top left corner, in degrees. */
+  rot?: number;
+  /** An empty colour is the one that is seen best; the width is in percents of the letter height. */
+  line?: { on: boolean; c: string; w: number };
+  shade?: Shadow;
+  /** Opacity, in percents. */
+  op?: number;
   /** Where the bubble points. */
   tail?: Point;
   mode?: CoverMode;
@@ -55,11 +75,20 @@ export interface Shape {
   clip?: Rect;
 }
 
+export interface Shadow {
+  on: boolean;
+  c: string;
+  dir: [number, number];
+  dist: number;
+  blur: number;
+  op: number;
+}
+
 export interface Fx {
   edge: { st: EdgeStyle; z: number; sides: Record<Side, boolean> };
   round: { on: boolean; r: number };
   line: { on: boolean; c: string; w: number };
-  shadow: { on: boolean; c: string; dir: [number, number]; dist: number; blur: number; op: number };
+  shadow: Shadow;
   back: { on: boolean; bg: number; pad: number; ratio: number };
   device: { on: boolean; kind: 'phone' | 'laptop' };
 }
@@ -105,6 +134,8 @@ export const BACKS: [key: string, stops: string[]][] = [
 export const RATIOS: [label: string, value: number][] = [['', 0], ['16:9', 16 / 9], ['4:3', 4 / 3], ['1:1', 1]];
 export const STAMPS = ['check', 'cross', 'warning', 'question', 'heart', 'star', '👍', '👎', '🙂', '😮', '🎉', '🔥'] as const;
 export const ROUGH = 50;
+/** The shadow of a text, before it is changed. */
+export const SHADE: Shadow = { on: false, c: '#141414', dir: [2, 2], dist: 3, blur: 3, op: 60 };
 /** The gap between the two parts when a band is taken out with a shaped edge, and beside a picture put next to it. */
 const BAND_GAP = 8;
 const BESIDE_GAP = 16;

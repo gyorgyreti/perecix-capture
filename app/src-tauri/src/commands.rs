@@ -94,6 +94,12 @@ pub fn set_autostart(app: AppHandle, on: bool) -> Said<bool> {
     Ok(autostart::is_enabled(&app))
 }
 
+/// The fonts a text can be written with.
+#[tauri::command]
+pub fn fonts() -> Vec<String> {
+    crate::native::fonts()
+}
+
 // ---- The Mac's permission
 
 #[tauri::command]

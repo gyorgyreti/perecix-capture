@@ -46,6 +46,8 @@ export interface Host {
   /** For copying a drawing between two windows, and for pasting a picture where the page can't read the clipboard. */
   writeText(text: string): Promise<void>;
   readClipboard?(): Promise<{ text?: string; picture?: Blob }>;
+  /** Names of the fonts of this computer; without it the well-known ones are looked for. */
+  fonts?(): Promise<string[]>;
   /** Opens the library, where there is one. */
   library?(): void;
   /** Deletes a picture for good; only where there is no library to do it in. */

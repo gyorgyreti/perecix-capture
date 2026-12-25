@@ -78,6 +78,7 @@ export const api = {
   autostart: () => invoke<boolean>('get_autostart'),
   setAutostart: (on: boolean) => invoke<boolean>('set_autostart', { on }),
   allowed: () => invoke<boolean>('permission'),
+  fonts: () => invoke<string[]>('fonts'),
   permissionSettings: () => invoke<void>('permission_settings'),
   permissionRepair: () => invoke<void>('permission_repair'),
   restart: () => invoke<void>('restart'),

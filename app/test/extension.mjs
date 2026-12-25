@@ -202,6 +202,22 @@ async function main() {
     assert.ok(Math.min(...(await seen(-45, -45))) > 200, `the empty part is clean: ${await seen(-45, -45)}`);
     ok('a spotlight leaves the empty part clean');
 
+    // Text, in a dragged box, with a font of the computer. The setting is changed while it is written.
+    await run(a.s, `[...document.querySelectorAll('.tools button')].find((b) => b.textContent === 'Text').click()`);
+    await drag([-150, 90], [150, 150]);
+    const tap = async (what) => {
+      const [x, y] = await run(a.s, `(() => { const r = ${what}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 }, a.s);
+      await wait(100);
+    };
+    await tap(`document.querySelector('aside .head')`);
+    await until('the fonts', () => run(a.s, `document.querySelectorAll('aside .list button').length > 3`));
+    await tap(`document.querySelectorAll('aside .list button')[1]`);
+    await send('Input.insertText', { text: 'Several words in a box of their own' }, a.s);
+    const last = () => run(a.s, `new Promise((ok) => { const r = indexedDB.open('pictures', 1); r.onsuccess = () => { const q = r.result.transaction('data').objectStore('data').get(location.hash.slice(1)); q.onsuccess = () => ok(q.result.doc.shapes.at(-1)); }; })`);
+    await until('the text is stored', async () => { const s = await last(); return s.t === 'Several words in a box of their own' && !!s.font && s.box[0] > 0; }, 5000);
+    ok('a text in a box, with another font');
+
     // Printing: only the pages get on the paper, not the editor around them.
     await run(a.s, 'globalThis.printed = 0; window.print = () => printed++; document.dispatchEvent(new KeyboardEvent("keydown", { key: "p", code: "KeyP", ctrlKey: true, metaKey: navigator.platform.startsWith("Mac"), bubbles: true })) || true');
     await until('the printing', () => run(a.s, 'printed === 1'));

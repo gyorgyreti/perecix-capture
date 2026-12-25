@@ -116,6 +116,7 @@ pub fn run() {
             commands::sample_name,
             commands::get_autostart,
             commands::set_autostart,
+            commands::fonts,
             commands::permission,
             commands::permission_settings,
             commands::permission_repair,

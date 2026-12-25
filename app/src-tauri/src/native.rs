@@ -5,7 +5,7 @@
 mod imp {
     use objc2::rc::Retained;
     use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSApplication, NSApplicationActivationOptions, NSRunningApplication, NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWorkspace};
+    use objc2_app_kit::{NSApplication, NSApplicationActivationOptions, NSFontManager, NSRunningApplication, NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWorkspace};
     use tauri::WebviewWindow;
 
     /// The process of the program in front.
@@ -58,6 +58,12 @@ mod imp {
         });
     }
 
+    /// Names of the font families, as a web page can use them. Only on the main thread.
+    pub fn fonts() -> Vec<String> {
+        let Some(mt) = MainThreadMarker::new() else { return vec![] };
+        NSFontManager::sharedFontManager(mt).availableFontFamilies().iter().map(|n| n.to_string()).collect()
+    }
+
     pub fn restart_policy(app: &tauri::AppHandle, main_open: bool) {
         // With the main window open the app is in the Dock and in Cmd+Tab, otherwise only in the menu bar.
         let _ = app.set_activation_policy(if main_open { tauri::ActivationPolicy::Regular } else { tauri::ActivationPolicy::Accessory });
@@ -67,6 +73,7 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use tauri::WebviewWindow;
+    use windows_sys::Win32::Graphics::Gdi::{EnumFontFamiliesExW, GetDC, ReleaseDC, DEFAULT_CHARSET, LOGFONTW, TEXTMETRICW};
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow, ShowWindow, SW_SHOWNOACTIVATE};
 
     pub type Front = isize;
@@ -91,6 +98,25 @@ mod imp {
             SetForegroundWindow(front as _);
         });
     }
+    pub fn fonts() -> Vec<String> {
+        unsafe extern "system" fn each(font: *const LOGFONTW, _: *const TEXTMETRICW, _: u32, names: isize) -> i32 {
+            let (name, names) = unsafe { (&(*font).lfFaceName, &mut *(names as *mut Vec<String>)) };
+            let name = String::from_utf16_lossy(&name[..name.iter().position(|c| *c == 0).unwrap_or(name.len())]);
+            // It comes once for every script it knows.
+            if !names.contains(&name) {
+                names.push(name);
+            }
+            1
+        }
+        let mut names: Vec<String> = vec![];
+        unsafe {
+            let dc = GetDC(std::ptr::null_mut());
+            let all = LOGFONTW { lfCharSet: DEFAULT_CHARSET, ..std::mem::zeroed() };
+            EnumFontFamiliesExW(dc, &all, Some(each), &raw mut names as isize, 0);
+            ReleaseDC(std::ptr::null_mut(), dc);
+        }
+        names
+    }
     pub fn restart_policy(_app: &tauri::AppHandle, _main_open: bool) {}
 }
 
@@ -111,7 +137,19 @@ mod imp {
         None
     }
     pub fn give_back(_app: &tauri::AppHandle, _front: Front) {}
+    pub fn fonts() -> Vec<String> {
+        vec![]
+    }
     pub fn restart_policy(_app: &tauri::AppHandle, _main_open: bool) {}
 }
 
 pub use imp::*;
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn the_fonts_of_windows() {
+        let all = super::fonts();
+        assert!(all.iter().any(|n| n == "Arial") && all.len() > 20, "{all:?}");
+    }
+}
