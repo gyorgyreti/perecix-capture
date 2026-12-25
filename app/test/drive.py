@@ -3,7 +3,9 @@
 cargo build -p perecix-capture --features drive
 python3 app/test/drive.py target/debug/perecix-capture [folder for the pictures of the windows]
 
-With --real as the first word it captures the machine's own screen and uses its clipboard: for GitHub's machines.
+With --real as the first word it captures the machine's own screen and uses its clipboard: for GitHub's machines. On a Mac it
+needs an .app that may see the screen (signed with the certificate that has the permission), and it keeps only pictures of its
+own window with four colours, not of the whole screen.
 """
 import json, os, pathlib, struct, subprocess, sys, tempfile, threading, time, zlib
 
@@ -29,8 +31,15 @@ def pixel(x, y):
 
 class App:
     def __init__(self, folder):
-        env = {**os.environ, "PERECIX_CAPTURE_DATA": str(folder / "data"), **({} if REAL else {"PERECIX_CAPTURE_SAMPLE": str(folder / "sample")})}
-        self.p = subprocess.Popen([EXE, "--autostart"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        env = {**os.environ, "PERECIX_CAPTURE_DATA": str(folder / "data"), "PERECIX_CAPTURE_PRINT": str(folder / "printed.pdf"), **({} if REAL else {"PERECIX_CAPTURE_SAMPLE": str(folder / "sample")})}
+        command = [EXE, "--autostart"]
+        if EXE.endswith(".app"):
+            # Started so, macOS asks for the app's own permission, not for that of the terminal.
+            os.mkfifo(folder / "in"), os.mkfifo(folder / "out")
+            opened = ["open", "-g", "-n", "-W", "-a", os.path.abspath(EXE), "--stdin", folder / "in", "--stdout", folder / "out", "--stderr", folder / "err"]
+            command = ["sh", "-c", 'exec 3<&0; cat <&3 > "$0" & cat "$1" & shift; "$@"; code=$?; wait; exit $code', folder / "in", folder / "out", *opened]
+            command += [x for k, v in env.items() if k.startswith("PERECIX_") for x in ("--env", f"{k}={v}")] + ["--args", "--autostart"]
+        self.p = subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
         self.answers, self.lock = [], threading.Condition()
         threading.Thread(target=self.read, daemon=True).start()
 
@@ -175,6 +184,15 @@ def main():
             app.until("the file in the editor", lambda: app.js("main", "document.querySelector('main canvas')?.width > 0 && document.body.innerText.includes('From a friend')"))
             app.shot("main", "opened")
             check("a picture file opens in the running app")
+            if MAC:
+                app.js("main", "document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', metaKey: true, bubbles: true })); true")
+                app.until("the printed file", lambda: (folder / "printed.pdf").exists() and b"%%EOF" in (folder / "printed.pdf").read_bytes()[-20:])
+                pdf = (folder / "printed.pdf").read_bytes()
+                if SHOTS:
+                    (pathlib.Path(SHOTS) / "printed-mac.pdf").write_bytes(pdf)
+                pages = pdf.count(b"/Type /Page ") + pdf.count(b"/Type /Page\n")
+                assert pages == 1, f"{pages} pages"
+                check("printed on one page")
 
             app.js("main", click("All"))
             app.until("the library again", lambda: app.js("main", click("Settings")))
@@ -202,7 +220,19 @@ WINDOW = f"""
 import tkinter as tk
 w = tk.Tk(); w.title("Four colours"); w.geometry("400x300+200+150"); w.attributes("-topmost", True); w.resizable(False, False)
 for i, c in enumerate({COLORS}): tk.Frame(w, bg="#%02x%02x%02x" % c).place(relx=i % 2 / 2, rely=i // 2 / 2, relwidth=.5, relheight=.5)
-w.update(); print(w.winfo_rootx(), w.winfo_rooty(), w.winfo_screenwidth(), w.winfo_screenheight(), flush=True); w.mainloop()
+w.update()
+if {MAC}:
+    # On every desktop, also over a full screen program.
+    import ctypes, ctypes.util
+    o = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc")); o.objc_getClass.restype = o.sel_registerName.restype = ctypes.c_void_p
+    def call(to, name, *a, give=ctypes.c_void_p):
+        return ctypes.CFUNCTYPE(give, ctypes.c_void_p, ctypes.c_void_p, *(ctypes.c_ulong for _ in a))(("objc_msgSend", o))(to, o.sel_registerName(name), *a)
+    program = call(o.objc_getClass(b"NSApplication"), b"sharedApplication"); call(program, b"setActivationPolicy:", 1)
+    all = call(program, b"windows")
+    for i in range(call(all, b"count", give=ctypes.c_ulong)):
+        n = call(all, b"objectAtIndex:", i); call(n, b"setCollectionBehavior:", 257); call(n, b"orderFrontRegardless")
+    w.update()
+print(w.winfo_rootx(), w.winfo_rooty(), w.winfo_screenwidth(), w.winfo_screenheight(), flush=True); w.mainloop()
 """
 
 
@@ -240,7 +270,7 @@ def real():
 
         def four(p, left, top, what):
             for i, c in enumerate(COLORS):
-                got = p.get(left + 100 + i % 2 * 200, top + 75 + i // 2 * 150)
+                got = p.get(left + (100 + i % 2 * 200) * SCALE, top + (75 + i // 2 * 150) * SCALE)
                 assert max(abs(a - b) for a, b in zip(got, c)) < 12, f"{what}: {got} instead of {c}"
 
         done = []
@@ -250,35 +280,41 @@ def real():
 
         try:
             app.until("the overlay's page", lambda: app.js("overlay-0", "!!document.querySelector('.all')"))
-            app.ask(start="screen")
-            p = saved("screen")
-            assert (p.width(), p.height()) == (w, h), (p.width(), p.height(), w, h)
-            four(p, x, y, "the screen")
-            check("the whole screen")
+            if not MAC:
+                app.ask(start="screen")
+                p = saved("screen")
+                assert (p.width(), p.height()) == (w, h), (p.width(), p.height(), w, h)
+                four(p, x, y, "the screen")
+                check("the whole screen")
 
+            taken = library()
             app.ask(start="window")
             app.until("the overlay", lambda: app.visible("overlay-0"))
-            app.js("overlay-0", drag((x + 50, y + 50), (x + 50, y + 50)))
-            app.until("the second picture", lambda: library() == 2)
+            over = drag((x + 50, y + 50), (x + 50, y + 50))
+            app.js("overlay-0", over.split("at('pointerdown'")[0] + "return true; })()")
+            app.until("our own window under the pointer", lambda: app.js("overlay-0", "document.body.innerText.includes('Four colours')"), 3)
+            app.js("overlay-0", over)
+            app.until("the second picture", lambda: library() == taken + 1)
             p = saved("window")
-            assert 400 <= p.width() <= 420 and 300 < p.height() < 360, (p.width(), p.height())
-            four(p, (p.width() - 400) // 2, p.height() - 300 - (p.width() - 400) // 2, "the window")
+            side = p.width() - 400 * SCALE
+            assert 0 <= side <= 20 and 300 * SCALE < p.height() < 360 * SCALE, (p.width(), p.height())
+            four(p, side // 2, p.height() - 300 * SCALE - side // 2, "the window")
             check("one window, by itself")
 
             app.ask(start="area")
             app.until("the overlay", lambda: app.visible("overlay-0"))
             app.js("overlay-0", drag((x, y), (x + 400, y + 300)))
             app.js("overlay-0", press("Enter"))
-            app.until("the third picture", lambda: library() == 3)
+            app.until("the third picture", lambda: library() == taken + 2)
             p = saved("area")
-            assert (p.width(), p.height()) == (400, 300), (p.width(), p.height())
+            assert (p.width(), p.height()) == (400 * SCALE, 300 * SCALE), (p.width(), p.height())
             four(p, 0, 0, "the area")
             check("an area, to the pixel")
 
             app.ask(start="clipboard")
-            app.until("the fourth picture", lambda: library() == 4)
+            app.until("the last picture", lambda: library() == taken + 3)
             app.until("the editor", lambda: app.visible("main") and app.js("main", "document.querySelector('main canvas')?.width > 0"))
-            app.until("its size", lambda: app.js("main", "document.body.innerText.includes('400 × 300')"))
+            app.until("its size", lambda: app.js("main", f"document.body.innerText.includes('{400 * SCALE} × {300 * SCALE}')"))
             check("it was on the clipboard too, and opens from there in the editor")
         finally:
             other.kill()

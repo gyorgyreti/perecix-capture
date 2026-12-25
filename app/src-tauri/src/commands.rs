@@ -323,6 +323,11 @@ pub async fn pasted_picture() -> Said<Response> {
 
 #[tauri::command]
 pub fn print(window: WebviewWindow) -> Said<()> {
+    #[cfg(all(feature = "drive", target_os = "macos"))]
+    if let Some(file) = std::env::var_os("PERECIX_CAPTURE_PRINT") {
+        crate::drive::print_to(&window, file.into());
+        return Ok(());
+    }
     window.print().map_err(text)
 }
 

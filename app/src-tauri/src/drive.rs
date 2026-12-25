@@ -61,3 +61,31 @@ fn shot(w: &tauri::WebviewWindow, path: String, tx: std::sync::mpsc::Sender<Valu
         unsafe { v.takeSnapshotWithConfiguration_completionHandler(None, &done) };
     });
 }
+
+/// The same as `WebviewWindow::print`, but into a PDF file, without asking anything.
+#[cfg(target_os = "macos")]
+pub fn print_to(w: &tauri::WebviewWindow, file: std::path::PathBuf) {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    use objc2_foundation::NSString;
+    let _ = w.with_webview(move |v| unsafe {
+        let v = &*v.inner().cast::<objc2_web_kit::WKWebView>();
+        let info: *mut AnyObject = msg_send![class!(NSPrintInfo), sharedPrintInfo];
+        for side in [objc2::sel!(setTopMargin:), objc2::sel!(setRightMargin:), objc2::sel!(setBottomMargin:), objc2::sel!(setLeftMargin:)] {
+            let set: unsafe extern "C-unwind" fn(*mut AnyObject, objc2::runtime::Sel, f64) = std::mem::transmute(objc2::ffi::objc_msgSend as unsafe extern "C-unwind" fn());
+            set(info, side, 0.0);
+        }
+        let (save, key, path) = (NSString::from_str("NSPrintSaveJob"), NSString::from_str("NSJobSavingURL"), NSString::from_str(&file.to_string_lossy()));
+        let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: &*path];
+        let _: () = msg_send![info, setJobDisposition: &*save];
+        let all: *mut AnyObject = msg_send![info, dictionary];
+        let _: () = msg_send![all, setObject: url, forKey: &*key];
+        let op: *mut AnyObject = msg_send![v, printOperationWithPrintInfo: info];
+        let _: () = msg_send![op, setShowsPrintPanel: false];
+        let _: () = msg_send![op, setShowsProgressPanel: false];
+        let _: () = msg_send![op, setCanSpawnSeparateThread: true];
+        let window: *mut AnyObject = msg_send![v, window];
+        let none: *mut AnyObject = std::ptr::null_mut();
+        let _: () = msg_send![op, runOperationModalForWindow: window, delegate: none, didRunSelector: None::<objc2::runtime::Sel>, contextInfo: std::ptr::null_mut::<std::ffi::c_void>()];
+    });
+}

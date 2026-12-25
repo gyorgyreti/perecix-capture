@@ -59,6 +59,10 @@ fn key(k: &objc2_core_foundation::CFString) -> &NSString {
     unsafe { &*ptr::from_ref(k).cast::<NSString>() }
 }
 
+/// Ordinary windows are in layer 0, those kept above them (sticky notes, a picture in picture) a little higher; from 20 the
+/// Dock, the menu bar and the menus come.
+const DOCK: f64 = 20.0;
+
 /// Every window on the screens from the front, with its process.
 fn listed() -> Vec<(i32, Window)> {
     autoreleasepool(|_| {
@@ -67,9 +71,10 @@ fn listed() -> Vec<(i32, Window)> {
         let list = unsafe { &*CFRetained::as_ptr(&list).as_ptr().cast::<NSArray<Info>>() };
         let (bounds, layer, alpha, name, id, owner, pid) =
             unsafe { (key(kCGWindowBounds), key(kCGWindowLayer), key(kCGWindowAlpha), key(kCGWindowName), key(kCGWindowNumber), key(kCGWindowOwnerName), key(kCGWindowOwnerPID)) };
-        let mut out = Vec::new();
+        let (screens, mut out) = (monitors(), Vec::new());
         for d in list {
-            if number(&d, layer) != Some(0.0) || number(&d, alpha).unwrap_or(1.0) < 0.05 {
+            let above = number(&d, layer).unwrap_or(-1.0);
+            if !(0.0..DOCK).contains(&above) || number(&d, alpha).unwrap_or(1.0) < 0.05 {
                 continue;
             }
             let Some(b) = d.objectForKey(bounds) else { continue };
@@ -77,6 +82,10 @@ fn listed() -> Vec<(i32, Window)> {
             let side = |k: &str| number(b, &NSString::from_str(k)).unwrap_or(0.0);
             let r = Rect { x: side("X"), y: side("Y"), w: side("Width"), h: side("Height") };
             if r.w < 40.0 || r.h < 40.0 {
+                continue;
+            }
+            // Over the whole screen and always above the others: something to draw on or to dim with, nobody means that.
+            if above > 0.0 && screens.iter().any(|m| r.w >= m.rect.w && r.h >= m.rect.h) {
                 continue;
             }
             let w = Window { id: number(&d, id).unwrap_or(0.0) as u64, rect: r, app: text(&d, owner), title: text(&d, name) };
