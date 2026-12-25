@@ -51,6 +51,7 @@
             onclick={() => !dragged && ed.open(p.id)}
           ><span class="thumb"><img src={ed.host.thumb(p)} alt="" draggable="false" loading="lazy" /></span><span class="name">{p.name}</span></button>
           {#if ed.doc && ed.item?.id !== p.id}<button type="button" class="on" title={t('putOn')} aria-label="{t('putOn')}: {p.name}" onclick={() => ed.putItem(p.id, 'on')}><Icon name="plus" size={14} /></button>{/if}
+          {#if ed.host.remove && ed.item?.id !== p.id}<button type="button" class="on off" title={t('remove')} aria-label="{t('remove')}: {p.name}" onclick={() => confirm(t('askRemove', { name: p.name })) && ed.host.remove!(p).then(() => ed.refresh())}><Icon name="trash" size={14} /></button>{/if}
         </div>
       {/each}
       <button type="button" class="file" onclick={choose}><Icon name="folder" size={18} />{t('fromComputer')}</button>
@@ -165,6 +166,9 @@
     align-items: center;
     justify-content: center;
     opacity: 0;
+  }
+  .off {
+    right: 35px;
   }
   .item:hover .on,
   .on:focus-visible {

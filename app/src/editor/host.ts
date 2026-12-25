@@ -50,7 +50,8 @@ export interface Host {
   readClipboard?(): Promise<{ text?: string; picture?: Blob }>;
   /** Opens the library, where there is one. */
   library?(): void;
-  /** Lets the user choose a picture; without it the browser's own file dialog opens. */
+  /** Deletes a picture for good; only where there is no library to do it in. */
+  remove?(item: Item): Promise<void>;
   onRecentChange(f: () => void): () => void;
 }
 

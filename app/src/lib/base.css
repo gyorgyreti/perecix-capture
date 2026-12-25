@@ -81,6 +81,8 @@ body {
 }
 
 body {
+  /* Chrome makes the text of an extension's pages smaller. */
+  font-size: 1rem;
   background: var(--bg);
 }
 

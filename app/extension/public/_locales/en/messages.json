@@ -1,0 +1,8 @@
+{
+  "name": { "message": "Perecix Capture: full page screenshot" },
+  "description": { "message": "A picture of the whole page, a part or one element, then draw on it, crop it, save it as PNG or PDF. Nothing leaves your computer." },
+  "full": { "message": "Full page" },
+  "visible": { "message": "Visible part" },
+  "area": { "message": "Selected area" },
+  "element": { "message": "One element" }
+}

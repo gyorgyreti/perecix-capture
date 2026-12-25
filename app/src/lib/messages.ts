@@ -55,7 +55,7 @@ const en = {
   // Library
   library: 'Library', views: 'Views', everything: 'All pictures', web: 'Web pages', apps: 'Apps', newPicture: 'New picture', openFile: 'Open a file', openClipboard: 'From the clipboard',
   search: 'Search by name, app or page', anyTime: 'Any time', today: 'Today', yesterday: 'Yesterday', last7: 'Last 7 days', last30: 'Last 30 days', when: 'When',
-  noPictures: 'There are no pictures yet.', noPicturesHint: 'Take the first one with {key}, or with the button above.', noMatch: 'Nothing matches.', otherView: 'Show all pictures', rename: 'Rename', showFile: 'Show in the folder', toTrash: 'Move to the trash', askTrash: 'Move “{name}” to the trash?', name: 'Name',
+  noPictures: 'There are no pictures yet.', noPicturesHint: 'Take the first one with {key}, or with the button above.', noMatch: 'Nothing matches.', otherView: 'Show all pictures', rename: 'Rename', showFile: 'Show in the folder', toTrash: 'Move to the trash', askRemove: 'Delete “{name}” for good?', askTrash: 'Move “{name}” to the trash?', name: 'Name',
   // Settings
   settings: 'Settings', shortcuts: 'Shortcuts', shortcutsHint: 'Click one, then press the new combination. Backspace turns it off.', pressKeys: 'Press the keys…', off: 'Off', taken: 'Another program uses this combination.', needModifier: 'Use it with Ctrl, Alt, Shift or Cmd.',
   allInOne: 'One bar for every kind', allInOneHint: 'It is enough to remember this one.', clipboard: 'Open the picture on the clipboard', delayed: 'After {n} seconds',
@@ -121,7 +121,7 @@ const hu: Record<Key, string> = {
   pictureReady: 'Kész a kép', dragOut: 'Húzd be bármelyik ablakba.', close: 'Bezárás', savedTo: 'Mentve',
   library: 'Könyvtár', views: 'Nézetek', everything: 'Minden kép', web: 'Weboldalak', apps: 'Alkalmazások', newPicture: 'Új kép', openFile: 'Fájl megnyitása', openClipboard: 'A vágólapról',
   search: 'Keresés név, app vagy oldal szerint', anyTime: 'Bármikor', today: 'Ma', yesterday: 'Tegnap', last7: 'Az elmúlt 7 nap', last30: 'Az elmúlt 30 nap', when: 'Mikor',
-  noPictures: 'Még nincs egy kép sem.', noPicturesHint: 'Készítsd el az elsőt ezzel: {key}, vagy a fenti gombbal.', noMatch: 'Nincs találat.', otherView: 'Minden kép mutatása', rename: 'Átnevezés', showFile: 'Megmutatás a mappában', toTrash: 'A kukába', askTrash: 'A kukába kerüljön ez: „{name}”?', name: 'Név',
+  noPictures: 'Még nincs egy kép sem.', noPicturesHint: 'Készítsd el az elsőt ezzel: {key}, vagy a fenti gombbal.', noMatch: 'Nincs találat.', otherView: 'Minden kép mutatása', rename: 'Átnevezés', showFile: 'Megmutatás a mappában', toTrash: 'A kukába', askRemove: 'Végleg törlöd ezt: „{name}”?', askTrash: 'A kukába kerüljön ez: „{name}”?', name: 'Név',
   settings: 'Beállítások', shortcuts: 'Gyorsbillentyűk', shortcutsHint: 'Kattints az egyikre, majd nyomd le az új kombinációt. A Backspace kikapcsolja.', pressKeys: 'Nyomd le…', off: 'Kikapcsolva', taken: 'Ezt a kombinációt másik program használja.', needModifier: 'Ctrl, Alt, Shift vagy Cmd is kell hozzá.',
   allInOne: 'Közös sáv minden felvételhez', allInOneHint: 'Elég ezt az egyet megjegyezni.', clipboard: 'A vágólapon lévő kép megnyitása', delayed: '{n} másodperc múlva',
   saving: 'Mentés', folder: 'Hová kerüljenek a képek', changeFolder: 'Mappa módosítása', openFolder: 'Megnyitás', format: 'Képek formátuma', filename: 'Fájlnevek', filenameHint: 'Kattints, és bekerül a névbe:', tokenDate: 'dátum', tokenTime: 'idő', tokenApp: 'alkalmazás', tokenTitle: 'ablak címe', tokenNumber: 'sorszám', sample: 'Például',

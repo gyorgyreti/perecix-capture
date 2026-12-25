@@ -1,0 +1,8 @@
+{
+  "name": { "message": "Perecix Capture: teljes oldal képe" },
+  "description": { "message": "Kép a teljes oldalról, egy részéről vagy egy eleméről, aztán rajzolás, vágás, mentés PNG-be vagy PDF-be. Semmi nem hagyja el a gépedet." },
+  "full": { "message": "Teljes oldal" },
+  "visible": { "message": "Látható rész" },
+  "area": { "message": "Kijelölt terület" },
+  "element": { "message": "Egy elem" }
+}

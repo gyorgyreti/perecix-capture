@@ -9,5 +9,5 @@
     "noEmit": true,
     "types": ["svelte"]
   },
-  "include": ["demo/**/*.ts", "src/**/*.ts", "src/**/*.svelte"]
+  "include": ["demo/**/*.ts", "extension/src/**/*.ts", "extension/src/**/*.svelte", "src/**/*.ts", "src/**/*.svelte"]
 }
