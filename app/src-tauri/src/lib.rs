@@ -32,6 +32,10 @@ fn autostart_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     b.build()
 }
 
+/// Files the Mac asks to open while the app is still starting: they come before `setup`.
+#[cfg(target_os = "macos")]
+static EARLY: parking_lot::Mutex<Vec<PathBuf>> = parking_lot::Mutex::new(Vec::new());
+
 /// A `.pcapture` file started from the system's file manager.
 fn opened(app: &AppHandle, args: impl IntoIterator<Item = PathBuf>) -> bool {
     let file = args.into_iter().find(|p| p.is_absolute() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case(capture_core::EXTENSION)));
@@ -88,6 +92,8 @@ pub fn run() {
             updater::spawn(h.clone());
 
             let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+            #[cfg(target_os = "macos")]
+            let args = [args, std::mem::take(&mut *EARLY.lock())].concat();
             let quiet = args.iter().any(|a| a.as_os_str() == autostart::ARG);
             if !opened(&h, args) && !quiet {
                 windows::open_main(&h, if capture_screen::allowed() { "library" } else { "settings" }, None);
@@ -152,7 +158,12 @@ pub fn run() {
             tauri::RunEvent::Reopen { .. } => windows::open_main(app, "library", None),
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Opened { urls } => {
-                opened(app, urls.iter().filter_map(|u| u.to_file_path().ok()));
+                let files: Vec<PathBuf> = urls.iter().filter_map(|u| u.to_file_path().ok()).collect();
+                if app.try_state::<App>().is_some() {
+                    opened(app, files);
+                } else {
+                    EARLY.lock().extend(files);
+                }
             }
             _ => {
                 let _ = app;

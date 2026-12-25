@@ -118,6 +118,12 @@ jobs:
         timeout-minutes: 5
         shell: bash
         run: mkdir -p screenshots && python app/test/drive.py target/debug/perecix-capture screenshots
+      - name: A picture file starts the app
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: |
+          (cd app && npx tauri bundle --debug --bundles app)
+          app/test/mac-open.sh "target/debug/bundle/macos/Perecix Capture.app" target/debug/perecix-capture
       - name: The app, with the machine's own screen
         if: runner.os == 'Windows'
         timeout-minutes: 5
