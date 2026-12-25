@@ -220,6 +220,7 @@ def main():
             app.shot("main", "editor")
             check("the editor opens")
 
+            app.until("the tools", lambda: app.js("main", "[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Text' && !b.disabled)"))
             assert app.js("main", click("Text"))
             app.until("the text's settings", lambda: app.js("main", "!!document.querySelector('aside .head')"))
             app.js("main", "document.querySelector('aside .head').click(), 1")

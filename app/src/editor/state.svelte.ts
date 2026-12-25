@@ -72,6 +72,8 @@ export class Editor {
   private timer = 0;
   private saving: Promise<void> = Promise.resolve();
   private dirty = false;
+  /** The picture being opened. */
+  private opening = '';
   /** Pictures that are still being written into a file. */
   private making: Promise<unknown> = Promise.resolve();
   private clip: string | null = null;
@@ -106,7 +108,10 @@ export class Editor {
   }
 
   async open(id: string) {
-    if (this.item?.id === id) return;
+    // Asked for twice (at the start and by a message), it would be loaded over what was already done on it.
+    if ((this.opening || this.item?.id) === id) return;
+    this.opening = id;
+    if (this.tool !== 'fx') this.tool = 'cursor';
     await this.flush();
     try {
       const o = await this.host.load(id), doc = readDoc(o.doc);
@@ -114,6 +119,7 @@ export class Editor {
       const assets: Assets = new Map();
       for (const [key, blob] of o.assets) assets.set(key, await toAsset(blob));
       if (!assets.has(doc.base.asset)) throw new Error('the original is missing');
+      if (this.opening !== id) return;
       // A picture with transparent parts stays so, unless paper was put under it.
       if (doc.paper === '#ffffff' && !hasEmpty(doc) && assets.get(doc.base.asset)!.clear) doc.paper = '';
       this.assets = assets;
@@ -123,13 +129,14 @@ export class Editor {
       this.past = [];
       this.future = [];
       this.sel = this.writing = this.area = null;
-      if (this.tool !== 'fx') this.tool = 'cursor';
       this.doc = doc;
       this.item = { id: o.id, name: o.name, at: o.at, w: o.w, h: o.h, app: o.app, title: o.title, url: o.url };
       this.flags();
     } catch (e) {
       console.error(e);
       this.say(t('loadFailed'), true);
+    } finally {
+      if (this.opening === id) this.opening = '';
     }
   }
 
