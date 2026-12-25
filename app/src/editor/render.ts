@@ -337,9 +337,10 @@ function drawShape(ctx: Ctx, s: Shape, doc: Doc) {
 
 function drawSpots(ctx: Ctx, spots: Shape[], doc: Doc) {
   if (!spots.length) return;
-  // On a sheet of its own, so that overlapping bright parts stay bright; it covers what is shown and nothing else.
+  // It darkens what is there: an empty part stays empty.
   const [x, y, w, h] = doc.rect;
   ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
   ctx.fillStyle = 'rgba(12,16,14,.58)';
   ctx.beginPath();
   ctx.rect(x - 1, y - 1, w + 2, h + 2);
@@ -366,7 +367,10 @@ interface Piece {
   radius: number[];
 }
 
-function drawPiece(ctx: Ctx, p: Piece, unit: number, paper: string, line: { c: string; w: number } | null, content: (ctx: Ctx) => void) {
+/**
+ * `rim`: the white of a torn edge is all along it, or (`seen`) only where there is something of the picture, or it is not drawn.
+ */
+function drawPiece(ctx: Ctx, p: Piece, unit: number, paper: string, line: { c: string; w: number } | null, content: (ctx: Ctx) => void, rim: 'all' | 'seen' | 'none' = 'all') {
   const outer = outline(p.w, p.h, p.edges, p.radius, unit), torn = SIDES.some((s) => p.edges[s]?.st === 'torn');
   if (line) {
     ctx.save();
@@ -390,10 +394,23 @@ function drawPiece(ctx: Ctx, p: Piece, unit: number, paper: string, line: { c: s
       c.beginPath();
       trace(c, outer);
       if (torn) {
+        if (rim === 'seen') {
+          c.save();
+          c.clip();
+          content(c);
+          c.globalCompositeOperation = 'source-atop';
+        }
         c.fillStyle = '#ffffff';
-        c.fill();
+        if (rim !== 'none') c.fill();
+        if (rim === 'seen') c.restore();
         c.beginPath();
         trace(c, outline(p.w, p.h, p.edges, p.radius, unit, true));
+        if (rim === 'seen') {
+          // Inside it the picture comes again, in its own colours.
+          c.globalCompositeOperation = 'destination-out';
+          c.fill();
+          c.globalCompositeOperation = 'source-over';
+        }
       }
     } else {
       c.beginPath();
@@ -552,9 +569,10 @@ export function drawOrder(doc: Doc): Shape[] {
   return doc.shapes.filter((s) => s.k !== 'hole').sort((a, b) => rank(a) - rank(b));
 }
 
-function drawContent(ctx: Ctx, doc: Doc, assets: Assets, scale: number) {
-  drawGround(ctx, doc, assets, scale);
-  const order = drawOrder(doc).filter((s) => s.k !== 'img'), spots = order.filter((s) => s.k === 'spot');
+/** `part`: only the picture itself with what hides or darkens it, or only what is drawn on it. */
+function drawContent(ctx: Ctx, doc: Doc, assets: Assets, scale: number, part: 'all' | 'picture' | 'drawings' = 'all') {
+  if (part !== 'drawings') drawGround(ctx, doc, assets, scale);
+  const order = drawOrder(doc).filter((s) => s.k !== 'img' && (part === 'all' || (part === 'picture') === (s.k === 'spot' || s.k === 'cover'))), spots = order.filter((s) => s.k === 'spot');
   for (const s of order) {
     if (s.k === 'spot') {
       if (s === spots[0]) drawSpots(ctx, spots, doc);
@@ -571,6 +589,8 @@ function drawContent(ctx: Ctx, doc: Doc, assets: Assets, scale: number) {
 
 // ---- The whole
 
+const SCREENS = { phone: '#0b0c0d', laptop: '#17191c' };
+
 function drawDevice(ctx: Ctx, doc: Doc, l: Layout) {
   const d = l.device!, x = l.x, y = l.y, w = l.w, h = l.h;
   if (doc.fx.device.kind === 'phone') {
@@ -584,14 +604,14 @@ function drawDevice(ctx: Ctx, doc: Doc, l: Layout) {
     ctx.beginPath();
     roundRect(ctx, x - f, y - f, w + 2 * f, h + 2 * f, r);
     ctx.fill();
-    ctx.fillStyle = '#0b0c0d';
+    ctx.fillStyle = SCREENS.phone;
     ctx.beginPath();
     roundRect(ctx, x - f * 0.82, y - f * 0.82, w + f * 1.64, h + f * 1.64, r * 0.97);
     ctx.fill();
     return;
   }
   const f = d.t, wide = w * 0.09, foot = d.b - f;
-  ctx.fillStyle = '#17191c';
+  ctx.fillStyle = SCREENS.laptop;
   ctx.beginPath();
   roundRect(ctx, x - f, y - f, w + 2 * f, h + 2 * f, d.radius + f);
   ctx.fill();
@@ -630,6 +650,8 @@ export interface View {
 
 /** Draws the part of the picture that the canvas sees. */
 export function render(ctx: Ctx, doc: Doc, assets: Assets, view: View, l = layout(doc)) {
+  // The screen of a device is not see-through: what is empty is dark there.
+  if (l.device && !doc.paper) doc = { ...doc, paper: SCREENS[doc.fx.device.kind] };
   const { scale: z } = view, fx = doc.fx, u = doc.unit, W = ctx.canvas.width, H = ctx.canvas.height;
   ctx.save();
   ctx.imageSmoothingQuality = 'high';
@@ -660,7 +682,7 @@ export function render(ctx: Ctx, doc: Doc, assets: Assets, view: View, l = layou
   const lw = outlineWidth(doc), R = l.device ? l.device.radius : fx.round.on ? fx.round.r * u : 0;
   const lastRow = l.rows.length - 1, lastCol = l.cols.length - 1, E = l.device ? {} : edgesOf(fx, u, 1), C = doc.cut;
   const pieces = l.rows.flatMap((r, i) => l.cols.map((q, j) => ({ r, q, i, j })));
-  const draw = (only: 'line' | 'body') => {
+  const draw = (c: Ctx, only: 'line' | 'all' | 'picture' | 'drawings') => {
     for (const { r, q, i, j } of pieces) {
       const w = q.b - q.a, h = r.b - r.a, x = l.x + q.p, y = l.y + r.p;
       if (!intersect(seen, [x - lw - 1, y - lw - 1, w + 2 * lw + 2, h + 2 * lw + 2])) continue;
@@ -677,22 +699,29 @@ export function render(ctx: Ctx, doc: Doc, assets: Assets, view: View, l = layou
       c.translate(x, y);
       if (only === 'line') {
         // Every outline comes before every piece: the outline of one must not lie on the other.
-        drawPiece(c, { w, h, edges, radius }, u, doc.paper, { c: fx.line.c, w: lw }, () => {});
+        drawPiece(c, { w, h, edges, radius }, u, doc.paper, { c: fx.line.c, w: lw }, () => {}, doc.paper ? 'all' : 'none');
       } else {
         drawPiece(c, { w, h, edges, radius }, u, doc.paper, null, (k) => {
           k.translate(-q.a, -r.a);
-          drawContent(k, doc, assets, z);
-        });
+          drawContent(k, doc, assets, z, only);
+        }, only === 'all' ? 'all' : only === 'picture' ? 'seen' : 'none');
       }
       c.restore();
     }
   };
-  if (lw) draw('line');
-  draw('body');
+  if (lw) draw(c, 'line');
+  draw(c, doc.paper ? 'all' : 'picture');
   c.restore();
   if (sheet) {
     if (fx.shadow.on) setShadow(ctx, fx, u, z);
     ctx.drawImage(sheet, -reach, -reach);
+  }
+  if (!doc.paper) {
+    // Only the picture has a shadow: what is drawn on an empty part must not cast one on the background.
+    ctx.shadowColor = 'transparent';
+    ctx.scale(z, z);
+    ctx.translate(-view.x, -view.y);
+    draw(ctx, 'drawings');
   }
   ctx.restore();
 }
