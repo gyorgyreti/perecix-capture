@@ -72,7 +72,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYyNkQyRjU2OTc0RDAzRjcKUldUM0EwMlhWaTl0OHNiSEg1L3ZTdE9qUUttRVVxNWl2aFBwd1d2TjNRMlBnTkxwMkJYMVp3bU0K",
       "endpoints": [
         "https://github.com/gyorgyreti/perecix-capture/releases/latest/download/latest.json"
       ],
