@@ -1,10 +1,11 @@
 // The app's own windows in a browser, with a made up Rust side: `npm run dev`, then
 // /demo/app.html?window=main&view=settings&lang=hu&theme=dark, or window=overlay-0&kind=area&bar=1, preview, countdown, rec-bar
-// (&stage=live). The cutter: put a video beside this file, then window=main&view=editor&id=film&film=a.mp4&seconds=20.
+// (&stage=live). The cutter: window=main&view=editor&id=film&film=12 (a video of 12 seconds; it is recorded first, so it takes that long).
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { newDoc } from '../src/editor/doc';
 import type { AppItem, Info } from '../src/lib/api';
+import { film } from './film';
 import { samples } from './samples';
 
 const ask = new URLSearchParams(location.search), get = (k: string, or = '') => ask.get(k) ?? or;
@@ -24,7 +25,8 @@ let items: AppItem[] = get('empty') ? [] : [
   item('phone', 'Shopping list', 27, { app: 'Notes' }),
   item('article', 'Sample Magazine', 200, { app: 'Chrome', url: 'https://example.com/magazine', title: 'Sample Magazine' }),
 ];
-if (get('film')) items = [{ ...item('orders', '2026-12-25 15.10 Chrome', 0.05, { app: 'Chrome' }), id: '2026-12/film.pcapture', film: { pictures: Number(get('seconds', '10')) * 30, sound: true, size: 9e6 } }, ...items];
+const seconds = Number(get('film')), made = seconds ? await film(seconds) : null;
+if (made) items = [{ ...item('orders', '2026-12-25 15.10 Chrome', 0.05, { app: 'Chrome' }), id: '2026-12/film.pcapture', w: made.w, h: made.h, film: { pictures: seconds * 30, sound: true, size: 9e6 } }, ...items];
 const png = Object.fromEntries(await Promise.all(Object.entries(pictures).map(async ([k, c]) => [`2026-12/${k}.pcapture`, await bytes(c)])));
 const urls = Object.fromEntries(Object.entries(png).map(([k, b]) => [k, URL.createObjectURL(new Blob([b as ArrayBuffer]))]));
 
@@ -67,7 +69,7 @@ mockIPC(async (cmd, a) => {
     case 'items': return items;
     case 'item_get': return items.find((i) => i.id === args.id) ?? null;
     case 'item_open': return { ...items.find((i) => i.id === args.id), doc: newDoc('base', items.find((i) => i.id === args.id)!.w, items.find((i) => i.id === args.id)!.h), assets: ['base'] };
-    case 'item_asset': return args.name === 'wave' ? Uint8Array.from({ length: 50 * Number(get('seconds', '10')) }, (_, n) => 90 + 80 * Math.sin(n / 9) * Math.sin(n / 40)).buffer : png[args.id];
+    case 'item_asset': return args.name === 'wave' ? Uint8Array.from({ length: 50 * seconds }, (_, n) => 60 + 120 * Math.abs(Math.sin(n / 5) * Math.sin(n / 23) * Math.sin(n / 61))).buffer : png[args.id];
     case 'video_view': return { stage: get('stage', 'setup'), microphone: get('microphone', 'ready'), window: false, hole: null };
     case 'video_level': return { seconds: 65, level: 0.2, paused: !!get('paused'), ended: false };
     case 'item_rename': items = items.map((i) => (i.id === args.id ? { ...i, name: args.name } : i)); return void emit('library');
@@ -85,6 +87,6 @@ mockIPC(async (cmd, a) => {
     default: return null;
   }
 }, { shouldMockEvents: true });
-Object.assign((window as any).__TAURI_INTERNALS__, { convertFileSrc: (id: string) => (id.startsWith('@film/') ? get('film') : id.startsWith('@frame/') ? `${urls['2026-12/orders.pcapture']}#${id}` : `${urls[id.replace('film', 'orders')]}#`) });
+Object.assign((window as any).__TAURI_INTERNALS__, { convertFileSrc: (id: string) => (id.startsWith('@film/') ? made!.url : id.startsWith('@frame/') ? made!.frame(Number(id.split('/')[1])) : `${urls[id.replace('film', 'orders')]}#`) });
 
 await import('../src/main');

@@ -159,7 +159,7 @@
     {#if broken}
       <p>{t('noVideo')}</p>
     {:else if f}
-      <div class={['stage', !loaded && 'empty']} style="aspect-ratio: {item.w} / {item.h}; max-width: min(100%, {item.w}px, calc((100vh - 330px) * {item.w / item.h}))">
+      <div class={['stage', !loaded && 'empty']} style="aspect-ratio: {item.w} / {item.h}; width: min(100cqw, {item.w}px, 100cqh * {item.w / item.h})">
         <!-- svelte-ignore a11y_media_has_caption, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
         <video bind:this={video} src={api.film(item.id)} preload="auto" playsinline disablepictureinpicture onloadeddata={() => (loaded = true)} onerror={() => video?.getAttribute('src') && (broken = true)} onclick={() => f!.toggle()}></video>
         {#if f.left}<div class="left"><span>{t('leftOut')}</span></div>{/if}
@@ -305,11 +305,11 @@
     justify-content: center;
     padding: 18px;
     background: var(--stage);
+    container-type: size;
   }
   .stage {
     position: relative;
-    width: 100%;
-    max-height: 100%;
+    flex: none;
     border-radius: 6px;
     background: #141414;
     box-shadow: var(--shadow);
