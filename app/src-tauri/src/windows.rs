@@ -13,7 +13,7 @@ pub const OVERLAY: &str = "overlay-";
 const PREVIEW: (f64, f64) = (360.0, 384.0);
 const COUNTDOWN: f64 = 170.0;
 /// The bar of a recording, with the room its shadow needs.
-const RECORDING: (f64, f64) = (700.0, 88.0);
+const RECORDING: (f64, f64) = (900.0, 88.0);
 
 fn builder<'a>(app: &'a AppHandle, label: &str) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into())).title("Perecix Capture")
@@ -202,6 +202,19 @@ pub fn show_recording(app: &AppHandle, m: &Monitor, place: &Rect) {
     let under = place.y + place.h;
     let y = if under + h <= work.y + work.h { under } else { (under - h).min(work.y + work.h - h) }.max(work.y);
     small(app, "rec-bar", &Rect { x, y, w, h });
+}
+
+/// The bar is as large as its page needs, so that it covers nothing else. The middle of its lower edge stays, also if the
+/// user has moved it.
+pub fn fit_recording(app: &AppHandle, m: &Monitor, w: f64, h: f64) {
+    let Some(bar) = app.get_webview_window("rec-bar") else { return };
+    let (Ok(p), Ok(s)) = (bar.outer_position(), bar.outer_size()) else { return };
+    let k = if cfg!(target_os = "macos") { bar.scale_factor().unwrap_or(1.0) } else { 1.0 };
+    let (u, work) = (unit(m), work_area(app, m));
+    let (w, h) = (w * u, h * u);
+    let (middle, low) = ((f64::from(p.x) + f64::from(s.width) / 2.0) / k, f64::from(p.y + s.height as i32) / k);
+    let x = (middle - w / 2.0).min(work.x + work.w - w).max(work.x);
+    place(&bar, &Rect { x, y: (low - h).max(work.y), w, h });
 }
 
 pub fn show_preview(app: &AppHandle, m: &Monitor, id: &str) {

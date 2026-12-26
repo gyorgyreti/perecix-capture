@@ -102,6 +102,13 @@ pub fn level(app: &AppHandle) -> Level {
     }
 }
 
+pub fn fit(app: &AppHandle, w: f64, h: f64) {
+    let m = app.state::<App>().video.now.lock().as_ref().map(|n| n.monitor.clone());
+    if let Some(m) = m {
+        windows::fit_recording(app, &m, w, h);
+    }
+}
+
 /// Something is being recorded, or is about to be.
 pub fn on(app: &AppHandle) -> bool {
     app.state::<App>().video.now.lock().is_some()
@@ -230,7 +237,7 @@ fn folder(app: &AppHandle) -> PathBuf {
 fn start(app: &AppHandle, turn: u32) -> Result<(), Trouble> {
     let st = app.state::<App>();
     let s = st.settings.lock().clone();
-    let (target, window) = {
+    let (target, window, before) = {
         let mut now = st.video.now.lock();
         let Some(n) = now.as_mut().filter(|n| matches!(n.stage, Stage::Count) && st.video.turn.load(Ordering::SeqCst) == turn) else { return Ok(()) };
         n.stage = Stage::Busy;
@@ -239,8 +246,12 @@ fn start(app: &AppHandle, turn: u32) -> Result<(), Trouble> {
         if s.leave_notes {
             n._notes = perecix_tabs::window::shared(app, |s| s.hold("notes-out")).flatten();
         }
-        (n.target.clone(), matches!(n.target, Target::Window(..)))
+        (n.target.clone(), matches!(n.target, Target::Window(..)), n.before)
     };
+    if let Some(f) = before {
+        // The bar was clicked: the program that is shown gets the keyboard back.
+        native::give_back(app, f);
+    }
     if window {
         // The frame can't go with the window.
         windows::close(app, "rec-frame");
@@ -264,8 +275,11 @@ fn start(app: &AppHandle, turn: u32) -> Result<(), Trouble> {
         if st.video.turn.load(Ordering::SeqCst) != turn {
             return;
         }
-        let ended = match st.video.now.lock().as_ref().map(|n| &n.stage) {
-            Some(Stage::Live(r)) => r.status().ended,
+        let ended = match st.video.now.lock().as_mut() {
+            Some(Now { stage: Stage::Live(r), before, .. }) => {
+                *before = native::front_of_others().or(*before);
+                r.status().ended
+            }
             _ => return,
         };
         if ended {
@@ -276,10 +290,14 @@ fn start(app: &AppHandle, turn: u32) -> Result<(), Trouble> {
 }
 
 pub fn pause(app: &AppHandle, on: bool) {
-    if let Some(Stage::Live(r)) = app.state::<App>().video.now.lock().as_ref().map(|n| &n.stage) {
+    let mut before = None;
+    if let Some(Now { stage: Stage::Live(r), before: b, .. }) = app.state::<App>().video.now.lock().as_ref() {
         r.pause(on);
+        before = *b;
     }
-    changed(app);
+    if let Some(f) = before.filter(|_| !on) {
+        native::give_back(app, f);
+    }
 }
 
 /// Takes the recorder out of the state; the rest stays until the file is finished.

@@ -1,6 +1,8 @@
 //! For tests only (feature `drive`): commands on the standard input, one JSON in each line, answers on the output.
 //! `{"window": "main", "js": "..."}`, `{"windows": true}`, `{"window": "main", "shot": "/path.tiff"}`, `{"start": "area"}`,
 //! `{"pointer": [x, y, button is down]}` for the tab at the edge.
+//! For videos: `{"microphone": false}` as if there were none, `{"press": [x, y]}` (and `[]`) the mouse on the sample screen.
+//! The rest of it goes with the buttons of the windows `rec-bar`, `preview` and `main`.
 
 use std::io::BufRead;
 
@@ -33,6 +35,14 @@ fn one(app: &AppHandle, v: &Value) -> Value {
     if let Some(p) = v["pointer"].as_array() {
         let at = |i: usize| p.get(i).and_then(Value::as_f64).unwrap_or(0.0);
         *perecix_tabs::window::POINTER.lock() = Some((at(0), at(1), p.get(2) == Some(&Value::Bool(true))));
+        return Value::Null;
+    }
+    if let Some(on) = v["microphone"].as_bool() {
+        capture_video::NO_MICROPHONE.store(!on, std::sync::atomic::Ordering::Relaxed);
+        return Value::Null;
+    }
+    if let Some(p) = v["press"].as_array() {
+        *capture_video::PRESSED.lock() = p.first().and_then(Value::as_f64).zip(p.get(1).and_then(Value::as_f64));
         return Value::Null;
     }
     if let Some(kind) = v["start"].as_str() {

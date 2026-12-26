@@ -49,6 +49,10 @@ mod imp {
         let pid = NSWorkspace::sharedWorkspace().frontmostApplication()?.processIdentifier();
         (pid != std::process::id() as i32).then_some(pid)
     }
+    /// Only if it is not a window of this app.
+    pub fn front_of_others() -> Option<Front> {
+        front()
+    }
 
     pub fn give_back(app: &tauri::AppHandle, front: Front) {
         let _ = app.run_on_main_thread(move || {
@@ -74,7 +78,7 @@ mod imp {
 mod imp {
     use tauri::WebviewWindow;
     use windows_sys::Win32::Graphics::Gdi::{EnumFontFamiliesExW, GetDC, ReleaseDC, DEFAULT_CHARSET, LOGFONTW, TEXTMETRICW};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow, ShowWindow, SW_SHOWNOACTIVATE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow, ShowWindow, SW_SHOWNOACTIVATE};
 
     pub type Front = isize;
 
@@ -92,6 +96,14 @@ mod imp {
     }
     pub fn front() -> Option<Front> {
         Some(unsafe { GetForegroundWindow() } as isize).filter(|h| *h != 0)
+    }
+    /// Only if it is not a window of this app.
+    pub fn front_of_others() -> Option<Front> {
+        front().filter(|h| {
+            let mut process = 0;
+            unsafe { GetWindowThreadProcessId(*h as _, &mut process) };
+            process != std::process::id()
+        })
     }
     pub fn give_back(app: &tauri::AppHandle, front: Front) {
         let _ = app.run_on_main_thread(move || unsafe {
@@ -134,6 +146,9 @@ mod imp {
         None
     }
     pub fn front() -> Option<Front> {
+        None
+    }
+    pub fn front_of_others() -> Option<Front> {
         None
     }
     pub fn give_back(_app: &tauri::AppHandle, _front: Front) {}

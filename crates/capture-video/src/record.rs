@@ -250,12 +250,15 @@ fn run(target: &Target, options: &Options, file: &Path, shared: &Shared, ready: 
             }
         }
         let wrote = (|| {
-            if pictures <= due && changed {
-                draw(&mut writer, eye.as_ref(), clicks.as_ref())?;
-                changed = false;
+            // If the computer was busy, the one before stands in for the missed ones: a new one belongs to now.
+            while pictures < due {
+                writer.picture(pictures)?;
+                pictures += 1;
             }
-            // If the computer was busy, the same picture stands in for the missed ones.
-            while pictures <= due {
+            if pictures == due {
+                if std::mem::take(&mut changed) {
+                    draw(&mut writer, eye.as_ref(), clicks.as_ref())?;
+                }
                 writer.picture(pictures)?;
                 pictures += 1;
             }

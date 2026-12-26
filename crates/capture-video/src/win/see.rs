@@ -17,6 +17,7 @@ use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 
 use super::thread;
 use crate::pixels::Shot;
@@ -40,6 +41,8 @@ pub struct Screen {
     session: GraphicsCaptureSession,
     _item: GraphicsCaptureItem,
     gone: Arc<AtomicBool>,
+    /// The window's handle. Windows tells about its end only to a thread that waits for messages, so it is asked too.
+    window: Option<isize>,
     /// How large the pool's pictures are.
     size: SizeInt32,
     /// `None`: the whole window.
@@ -77,7 +80,8 @@ pub fn eye(target: &Target, _size: (u32, u32), _options: &Options) -> Said<Box<d
     // Windows 11 can leave its yellow frame off.
     let _ = session.SetIsBorderRequired(false);
     session.StartCapture()?;
-    Ok(Box::new(Screen { device, context, maker, pool, session, _item: item, gone, size, part, copy: None }))
+    let window = if let Target::Window(_, w) = target { Some(w.id as isize) } else { None };
+    Ok(Box::new(Screen { device, context, maker, pool, session, _item: item, gone, window, size, part, copy: None }))
 }
 
 /// The graphics card, or a program that stands in for it.
@@ -143,7 +147,8 @@ impl Screen {
 
 impl Eye for Screen {
     fn look(&mut self) -> Said<bool> {
-        if self.gone.load(Ordering::Relaxed) {
+        let closed = self.window.is_some_and(|w| !unsafe { IsWindow(Some(HWND(w as *mut _))) }.as_bool());
+        if closed || self.gone.load(Ordering::Relaxed) {
             return Err(Trouble::Gone);
         }
         let mut newest = None;

@@ -192,6 +192,11 @@ pub fn video_level(app: AppHandle) -> video::Level {
     video::level(&app)
 }
 
+#[tauri::command]
+pub fn video_fit(app: AppHandle, w: f64, h: f64) {
+    video::fit(&app, w, h);
+}
+
 /// Turns the microphone on: the Mac asks the user about it at the first time.
 #[tauri::command]
 pub async fn video_microphone(app: AppHandle) -> Said<bool> {
@@ -320,6 +325,11 @@ pub fn preview_close(app: AppHandle) {
 #[tauri::command]
 pub async fn items(app: AppHandle) -> Vec<Item> {
     app.state::<App>().library().list()
+}
+
+#[tauri::command]
+pub async fn item_get(app: AppHandle, id: String) -> Said<Item> {
+    app.state::<App>().library().get(&id).map_err(|_| app.state::<App>().tr("e_gone"))
 }
 
 #[tauri::command]
