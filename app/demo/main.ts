@@ -1,5 +1,6 @@
 // The editor in a browser, with sample pictures and everything in memory: `npm run dev`, then /demo/?lang=hu&theme=dark
 import { mount } from 'svelte';
+import 'perecix-common/base.css';
 import '../src/lib/base.css';
 import { newDoc, type Doc } from '../src/editor/doc';
 import type { Host, Item, Opened, Settings } from '../src/editor/host';

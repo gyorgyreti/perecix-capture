@@ -12,7 +12,8 @@
     "build:extension": "vite build --config extension/vite.config.ts"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.13.0"
+    "@tauri-apps/api": "^2.13.0",
+    "perecix-common": "https://github.com/gyorgyreti/perecix-common/releases/download/v1.0.0/perecix-common-1.0.0.tgz"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",

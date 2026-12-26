@@ -1,6 +1,5 @@
 //! Perecix Capture: pictures of the screen, with an editor. The app lives in the tray (on a Mac in the menu bar).
 
-mod autostart;
 mod capture;
 mod commands;
 #[cfg(feature = "drive")]
@@ -14,26 +13,21 @@ mod native;
 mod settings;
 mod state;
 mod tab;
-mod updater;
 mod video;
 mod windows;
 
 use std::path::PathBuf;
 
 use percent_encoding::percent_decode_str;
+use perecix_desktop::{autostart, updater};
 use tauri::http::{header, Response, StatusCode};
 use tauri::{AppHandle, Manager};
 
 use crate::settings::Settings;
 use crate::state::App;
 
-#[cfg(not(windows))]
-fn autostart_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
-    let b = tauri_plugin_autostart::Builder::new().app_name("Perecix Capture").arg(autostart::ARG);
-    #[cfg(target_os = "macos")]
-    let b = b.macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent);
-    b.build()
-}
+/// The app's name among the programs that start with the system: the one the uninstaller deletes (productName).
+const NAME: &str = "Perecix Capture";
 
 /// Files the Mac asks to open while the app is still starting: they come before `setup`.
 #[cfg(target_os = "macos")]
@@ -70,7 +64,7 @@ pub fn run() {
     }
     let builder = tauri::Builder::default();
     #[cfg(not(windows))]
-    let builder = builder.plugin(autostart_plugin());
+    let builder = builder.plugin(autostart::plugin(NAME));
     builder
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if !opened(app, args.into_iter().skip(1).map(PathBuf::from)) {

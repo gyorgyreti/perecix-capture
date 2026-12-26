@@ -1,5 +1,7 @@
 // Every window of the app loads this page; its label tells what to show.
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import 'perecix-common/base.css';
+import TabStrip from 'perecix-common/TabStrip.svelte';
 import { mount, type Component } from 'svelte';
 import './lib/base.css';
 import { startInfo } from './lib/info.svelte';
@@ -11,7 +13,6 @@ import RecBar from './views/RecBar.svelte';
 import RecFrame from './views/RecFrame.svelte';
 import Tab from './views/Tab.svelte';
 import TabPanel from './views/TabPanel.svelte';
-import TabStrip from './views/TabStrip.svelte';
 
 const { label } = getCurrentWindow(), target = document.getElementById('app')!;
 if (label !== 'main') document.documentElement.dataset.clear = '';

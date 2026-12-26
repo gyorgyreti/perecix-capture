@@ -1,5 +1,6 @@
 import { mount } from 'svelte';
 import Editor from '../../src/editor/Editor.svelte';
+import 'perecix-common/base.css';
 import '../../src/lib/base.css';
 import { setLook, systemLang, t } from '../../src/lib/ui.svelte';
 import { host } from './host';
