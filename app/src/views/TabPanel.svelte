@@ -1,7 +1,8 @@
 <script lang="ts">
   // What opens from the tab: every kind of capture, with its hotkey.
+  import { listen } from '@tauri-apps/api/event';
   import { onMount } from 'svelte';
-  import { api, type Action } from '../lib/api';
+  import { api, type Action, type Recording } from '../lib/api';
   import Icon, { type IconName } from '../lib/Icon.svelte';
   import { app, keyLabel } from '../lib/info.svelte';
   import Logo from '../lib/Logo.svelte';
@@ -9,16 +10,21 @@
   import { t } from '../lib/ui.svelte';
 
   const kinds: [Action, IconName, Key][] = [
-    ['area', 'area', 'area'], ['window', 'window', 'window'], ['screen', 'screen', 'screen'], ['again', 'again', 'again'], ['bar', 'dots', 'allInOne'], ['clipboard', 'clipboard', 'openClipboard'],
+    ['area', 'area', 'area'], ['window', 'window', 'window'], ['screen', 'screen', 'screen'], ['again', 'again', 'again'], ['video', 'video', 'recordVideo'], ['bar', 'dots', 'allInOne'], ['clipboard', 'clipboard', 'openClipboard'],
   ];
   let card = $state<HTMLElement>();
   // The system puts the focus on the first button when the panel opens: a frame there would only be in the way.
-  let keys = false;
+  let keys = false, filming = $state(false);
 
   onMount(() => {
     const o = new ResizeObserver(() => void api.tabHeight(card!.offsetHeight));
     o.observe(card!);
-    return () => o.disconnect();
+    const off = listen<Recording>('video', (e) => (filming = !!e.payload.stage));
+    void api.video().then((v) => (filming = !!v.stage));
+    return () => {
+      o.disconnect();
+      void off.then((f) => f());
+    };
   });
   function open() {
     void api.tabClose();
@@ -41,7 +47,7 @@
   </header>
   <div class="list">
     {#each kinds as [id, icon, name] (id)}
-      <button type="button" onclick={() => api.tabCapture(id)}><Icon name={icon} size={18} /><span>{t(name)}</span>{#if app.info.settings.hotkeys[id] && !app.info.taken.includes(id)}<kbd>{keyLabel(app.info.settings.hotkeys[id])}</kbd>{/if}</button>
+      <button type="button" onclick={() => api.tabCapture(id)}><Icon name={id === 'video' && filming ? 'stop' : icon} size={18} /><span>{t(id === 'video' && filming ? 'stopVideo' : name)}</span>{#if app.info.settings.hotkeys[id] && !app.info.taken.includes(id)}<kbd>{keyLabel(app.info.settings.hotkeys[id])}</kbd>{/if}</button>
     {/each}
   </div>
 </section>

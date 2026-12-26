@@ -6,6 +6,7 @@
   import { app, keyLabel } from '../lib/info.svelte';
   import Icon, { type IconName } from '../lib/Icon.svelte';
   import Logo from '../lib/Logo.svelte';
+  import { clock, FPS } from '../lib/time';
   import { t, ui } from '../lib/ui.svelte';
   import { byDay, found, programs, SPANS, type Span } from './find';
   import Settings from './Settings.svelte';
@@ -19,6 +20,8 @@
   const shown = $derived(byDay(found(items, group, words, span)));
   const groups = $derived<[string, string, IconName, number][]>([
     ['all', t('everything'), 'grid', items.length],
+    ['picture', t('pictures'), 'img', items.filter((i) => !i.film).length],
+    ['film', t('videos'), 'video', items.filter((i) => i.film).length],
     ['web', t('web'), 'globe', items.filter((i) => i.url).length],
     ...apps.map(([name, n]) => [`app:${name}`, name, 'window', n] as [string, string, IconName, number]),
   ]);
@@ -87,7 +90,7 @@
   <nav aria-label={t('views')}>
     <div class="logo"><Logo /></div>
     {#each groups as [id, name, icon, n], i (id)}
-      {#if i === 2}<h2>{t('apps')}</h2>{/if}
+      {#if i === 4}<h2>{t('apps')}</h2>{/if}
       <button type="button" aria-pressed={page === 'library' && group === id} onclick={() => { group = id; turn('library'); }}><Icon name={icon} /><span class="name">{name}</span><span class="count">{n}</span></button>
     {/each}
     <span class="gap"></span>
@@ -100,6 +103,7 @@
     {:else}
       <div class="head">
         <button type="button" class="btn primary" onclick={() => api.capture('bar', 0, true)}><Icon name="camera" />{t('newPicture')}</button>
+        <button type="button" class="btn" onclick={() => api.capture('video', 0, true)}><Icon name="video" />{t('newVideo')}</button>
         <button type="button" class="btn" onclick={() => files?.click()}><Icon name="folder" />{t('openFile')}</button>
         <button type="button" class="btn" onclick={() => api.capture('clipboard')}><Icon name="clipboard" />{t('openClipboard')}</button>
         <span class="gap"></span>
@@ -112,7 +116,7 @@
         <div class="grid">
           {#each list as i (i.id)}
             <article>
-              <button type="button" class="picture" aria-label="{t('open')}: {i.name}" onclick={() => open(i.id)}><img src={api.thumb(i)} alt="" loading="lazy" draggable="false" /></button>
+              <button type="button" class="picture" aria-label="{t('open')}: {i.name}" onclick={() => open(i.id)}><img src={api.thumb(i)} alt="" loading="lazy" draggable="false" />{#if i.film}<span class="length"><Icon name="play" size={11} />{clock(i.film.pictures / FPS)}</span>{/if}</button>
               <div class="about">
                 {#if naming === i.id}
                   <input class="input" aria-label={t('name')} value={i.name} {@attach focus} onblur={(e) => naming && rename(i, e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
@@ -140,7 +144,7 @@
       {:else}
         {#if loaded}
           <div class="empty">
-            {#if items.length}<p>{t('noMatch')}</p>{:else}
+            {#if items.length}<p>{t(group === 'film' && !items.some((i) => i.film) ? 'noVideos' : 'noMatch')}</p>{:else}
               <p><b>{t('noPictures')}</b></p>
               <p class="muted">{t('noPicturesHint', { key: keyLabel(app.info.settings.hotkeys.area || app.info.settings.hotkeys.bar || 'ctrl+shift+1') })}</p>
             {/if}
@@ -228,7 +232,8 @@
     height: 36px;
   }
   input[type='search'] {
-    width: 290px;
+    flex: 1 1 190px;
+    max-width: 290px;
   }
   h1 {
     margin: 0 0 10px;
@@ -249,7 +254,22 @@
   article:hover {
     border-color: var(--border-strong);
   }
+  .length {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 1px 7px;
+    border-radius: 5px;
+    background: rgba(20, 20, 20, 0.82);
+    color: #ffffff;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
   .picture {
+    position: relative;
     display: block;
     width: 100%;
     height: 150px;

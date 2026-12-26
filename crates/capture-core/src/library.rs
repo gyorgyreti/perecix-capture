@@ -125,7 +125,7 @@ fn free_name(dir: &Path, name: &str) -> PathBuf {
 }
 
 /// Also to another disk.
-fn move_file(from: &Path, to: &Path) -> io::Result<()> {
+pub fn move_file(from: &Path, to: &Path) -> io::Result<()> {
     if fs::rename(from, to).is_ok() {
         return Ok(());
     }

@@ -321,6 +321,7 @@ pub fn discard(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         r.discard();
+        sweep(&app);
         *app.state::<App>().video.now.lock() = None;
         changed(&app);
     });
@@ -341,6 +342,7 @@ pub fn finish(app: &AppHandle) {
             Ok(item) => after(&app, &item, &n.monitor),
             Err(t) => return trouble(&app, &t),
         }
+        sweep(&app);
         // If the window was closed, that was the end the user wanted.
         if let Some(t) = why.filter(|t| *t != Trouble::Gone) {
             trouble(&app, &t);
@@ -395,8 +397,19 @@ fn trouble(app: &AppHandle, t: &Trouble) {
     say(app, text);
 }
 
+/// The Mac's encoder leaves files of its own beside the recording.
+fn sweep(app: &AppHandle) {
+    for f in std::fs::read_dir(folder(app)).into_iter().flatten().flatten().map(|e| e.path()) {
+        if f.extension().is_none_or(|e| e != "mp4") {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+}
+
 /// The app or the computer stopped in the middle of a recording: what can be read of it gets into the library.
 pub fn recover(app: &AppHandle) {
+    let _ = std::fs::remove_dir_all(app.state::<App>().data_dir.join("saving"));
+    sweep(app);
     for f in std::fs::read_dir(folder(app)).into_iter().flatten().flatten().map(|e| e.path()) {
         let at = f.file_stem().and_then(|s| s.to_str()?.parse().ok()).unwrap_or_else(capture::now);
         let found = capture_video::info(&f).ok().filter(|i| i.pictures > 0).map(|info| Made { info, peaks: Vec::new(), trouble: None });

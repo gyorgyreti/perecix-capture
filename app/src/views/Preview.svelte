@@ -10,10 +10,12 @@
   import { load } from '../lib/app-host';
   import { app } from '../lib/info.svelte';
   import Icon from '../lib/Icon.svelte';
+  import { clock, FPS } from '../lib/time';
   import { t, ui } from '../lib/ui.svelte';
 
   const STAYS = 10_000;
   let item = $state.raw<AppItem | null>(null), said = $state(''), bad = $state(false), over = $state(false), prepared = $state(false);
+  const ready = $derived(item?.film ? 'videoReady' : 'pictureReady');
   let opened: Promise<Opened> | null = null, timer = 0, from: [number, number] | null = null;
 
   async function file(format: Format): Promise<Blob> {
@@ -28,10 +30,11 @@
       const next = await api.previewItem();
       item = next;
       said = '';
-      prepared = false;
-      opened = load(next.id);
+      prepared = !!next.film;
+      opened = next.film ? null : load(next.id);
       await api.ready();
       wait();
+      if (next.film) return;
       await api.dragPrepare(await file('png'), next.id);
       if (item === next) prepared = true;
     } catch (e) {
@@ -64,10 +67,12 @@
     }
     wait();
   }
-  const copy = () => act(async () => (await api.copy(await file('png')), t('copied')));
+  const copy = () => act(async () => (await (item!.film ? api.filmCopy(item!.id, false) : api.copy(await file('png'))), t('copied')));
   const save = () => act(async () => {
     // The next picture may arrive while this one is being made.
-    const f = app.info.settings.format, { id } = item!;
+    const f = app.info.settings.format, { id, film, name } = item!;
+    // Without cutting: the recording as it is.
+    if (film) return `${t('savedTo')}: ${(await api.filmSave({ id, name, keep: [[0, film.pictures]], gif: false, small: false, sound: true })).name}`;
     return `${t('savedTo')}: ${await api.save(await file(f), id, f, false)}`;
   });
   function edit() {
@@ -87,19 +92,20 @@
 
 {#if item}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <section aria-label={t('pictureReady')} onpointerenter={() => { over = true; clearTimeout(timer); }} onpointerleave={() => { over = false; wait(); }}>
+  <section aria-label={t(ready)} onpointerenter={() => { over = true; clearTimeout(timer); }} onpointerleave={() => { over = false; wait(); }}>
     <div class="picture" onpointerdown={(e) => e.button === 0 && (from = [e.clientX, e.clientY])} onpointermove={move} ondblclick={edit}>
       <img src={api.thumb(item)} alt={item.name} draggable="false" />
+      {#if item.film}<span class="sign"><Icon name="play" size={22} /></span><span class="length">{clock(item.film.pictures / FPS)}</span>{/if}
     </div>
     <div class="head">
-      <p><b class={[bad && 'error']} role="status">{said || t('pictureReady')}</b><span class="muted">{t('dragOut')}</span></p>
+      <p><b class={[bad && 'error']} role="status">{said || t(ready)}</b><span class="muted">{t('dragOut')}</span></p>
       <button type="button" class="icon-btn" aria-label={t('close')} title={t('close')} onclick={() => api.previewClose()}><Icon name="x" /></button>
     </div>
     <div class="two">
       <button type="button" class="btn" onclick={copy}><Icon name="copy" />{t('copy')}</button>
       <button type="button" class="btn" onclick={save}><Icon name="save" />{t('save')}</button>
     </div>
-    <button type="button" class="btn primary" onclick={edit}><Icon name="edit" />{t('edit')}</button>
+    <button type="button" class="btn primary" onclick={edit}><Icon name={item.film ? 'cut' : 'edit'} />{t(item.film ? 'cutVideo' : 'edit')}</button>
   </section>
 {/if}
 
@@ -115,7 +121,32 @@
     background: var(--surface);
     box-shadow: 0 6px 20px rgba(20, 20, 20, 0.28);
   }
+  .sign,
+  .length {
+    position: absolute;
+    background: rgba(20, 20, 20, 0.8);
+    color: #ffffff;
+    pointer-events: none;
+  }
+  .sign {
+    inset: 0;
+    width: 48px;
+    height: 48px;
+    margin: auto;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+  }
+  .length {
+    right: 8px;
+    bottom: 8px;
+    padding: 1px 7px;
+    border-radius: 5px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
   .picture {
+    position: relative;
     height: 160px;
     border: 1px solid var(--border);
     border-radius: 8px;

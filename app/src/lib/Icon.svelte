@@ -55,6 +55,17 @@
     dots: 'M5 12h.01M12 12h.01M19 12h.01',
     edit: 'M4 20l1-4L16 5l3 3L8 19z',
     page: 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4',
+    mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4',
+    sound: 'M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11',
+    click: 'M9 9l4 11 2-5 5-2zM5 3l1 2M3 6l2 1M10 3 9.5 5M3 11l2-.5',
+    video: 'M3 6h12v12H3zM15 10.5 21 7v10l-6-3.5z',
+    stop: 'M6 6h12v12H6z',
+    play: 'M7 4l13 8-13 8z',
+    pause: 'M8 5v14M16 5v14',
+    back: 'M15 5l-7 7 7 7',
+    forth: 'M9 5l7 7-7 7',
+    split: 'M12 3v18M4 8h4M4 16h4M16 8h4M16 16h4',
+    warn: 'M12 4 2.500 20h19zM12 10v4M12 17h.01',
     element: 'M4 4h6v6H4zM14 6h6M14 9h4M4 15h16M4 19h10',
   };
   export type IconName = keyof typeof paths;

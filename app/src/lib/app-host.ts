@@ -30,7 +30,7 @@ export const appHost = (library: () => void): Host => ({
     return { format: s.format, pdfNotes: s.pdf_notes };
   },
   keep: ({ format, pdfNotes }) => set({ ...(format && { format }), ...(pdfNotes !== undefined && { pdf_notes: pdfNotes }) }),
-  recent: async () => (await api.items()).slice(0, 60),
+  recent: async () => (await api.items()).filter((i) => !i.film).slice(0, 60),
   thumb: (i: Item) => api.thumb(i as AppItem),
   load,
   add: async (picture, name) => api.add(await asPng(picture), name),

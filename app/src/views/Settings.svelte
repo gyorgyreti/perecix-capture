@@ -8,7 +8,7 @@
   import Hotkey from './Hotkey.svelte';
 
   const s = $derived(app.info.settings);
-  const keys: [Action, Key][] = [['area', 'area'], ['window', 'window'], ['screen', 'screen'], ['again', 'again'], ['bar', 'allInOne'], ['clipboard', 'clipboard']];
+  const keys: [Action, Key][] = [['area', 'area'], ['window', 'window'], ['screen', 'screen'], ['again', 'again'], ['video', 'recordVideo'], ['bar', 'allInOne'], ['clipboard', 'clipboard']];
   const tokens: [string, Key][] = [['{date}', 'tokenDate'], ['{time}', 'tokenTime'], ['{app}', 'tokenApp'], ['{title}', 'tokenTitle'], ['{n}', 'tokenNumber']];
   const mac = app.info.platform === 'macos';
 
@@ -113,6 +113,8 @@
   <section>
     <div class="row"><span class="what">{t('folder')}<small class="path">{app.info.folder}</small></span>
       <span class="buttons"><button type="button" class="btn" onclick={() => act(async () => use(await api.chooseFolder()))}>{t('changeFolder')}</button><button type="button" class="btn" onclick={() => act(api.openFolder)}>{t('openFolder')}</button></span></div>
+    <div class="row"><span class="what">{t('videoFolder')}<small class="path">{app.info.films}</small></span>
+      <button type="button" class="btn" onclick={() => act(async () => use(await api.filmFolder()))}>{t('changeFolder')}</button></div>
     {@render choice('format', s.format, [['png', 'PNG'], ['jpg', 'JPG'], ['webp', 'WebP'], ['pdf', 'PDF']], (format) => put({ format: format as AppSettings['format'] }))}
     {@render tick('pdfNotes', s.pdf_notes, (pdf_notes) => put({ pdf_notes }))}
     <div class="row name"><label class="what" for="pattern">{t('filename')}<small>{t('sample')}: {sample}</small></label>

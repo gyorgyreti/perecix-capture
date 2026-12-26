@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use capture_core::library::move_file;
 use capture_core::{names, Item, Meta};
 use capture_video::{Export, Trouble};
 use parking_lot::Mutex;
@@ -69,11 +70,15 @@ pub fn save(app: &AppHandle, o: &Order) -> Result<Saved, String> {
     let dir = state::film_folder(app, &st.settings.lock().clone());
     let name = Some(names::clean(&o.name)).filter(|n| !n.is_empty()).unwrap_or(item.name);
     std::fs::create_dir_all(&dir).map_err(|_| st.tr("e_film_folder"))?;
-    // Under another name until it is whole.
-    let part = dir.join(format!(".{}-{}.part", capture::now(), std::process::id()));
-    if File::create(&part).is_err() {
+    let path = names::free_path(&dir, &name, if o.gif { "gif" } else { "mp4" });
+    if File::create(&path).is_err() {
         return Err(st.tr("e_film_folder"));
     }
+    let _ = std::fs::remove_file(&path);
+    // Made in a folder of its own: the Mac's encoder leaves files of its own beside it, and nobody finds half a video.
+    let own = st.data_dir.join("saving").join(capture::now().to_string());
+    std::fs::create_dir_all(&own).map_err(text)?;
+    let part = own.join("video");
 
     let stop = Arc::new(AtomicBool::new(false));
     if let Some(old) = st.films.saving.lock().insert(o.id.clone(), stop.clone()) {
@@ -94,10 +99,11 @@ pub fn save(app: &AppHandle, o: &Order) -> Result<Saved, String> {
             all.remove(&o.id);
         }
     }
+    // The name may have been taken meanwhile.
     let path = names::free_path(&dir, &name, if o.gif { "gif" } else { "mp4" });
-    let done = done.and_then(|()| std::fs::rename(&part, &path).map_err(Trouble::from));
+    let done = done.and_then(|()| move_file(&part, &path).map_err(Trouble::from));
+    let _ = std::fs::remove_dir_all(&own);
     if let Err(t) = done {
-        let _ = std::fs::remove_file(&part);
         eprintln!("saving a video: {t}");
         return Err(match t {
             Trouble::Stopped => "stopped".into(),
