@@ -497,7 +497,9 @@ def film():
             app.js("main", click("Save")), there("main", "GIF")
             app.until("GIF is chosen", lambda: json.loads(settings.read_text())["film"]["gif"])
             app.js("main", "document.querySelector('section .go').click(), 1")
-            gif = app.until("the GIF", lambda: list(videos.glob("*.gif")), 60)[0]
+            # Its name is there for a moment at the beginning too, when the folder is tried.
+            app.until("the GIF", lambda: list(videos.glob("*.gif")) and "Another folder" not in words("main") and "Folder" in words("main"), 60)
+            gif = next(videos.glob("*.gif"))
             assert gif.read_bytes()[:6] == b"GIF89a" and not list(videos.glob(".*")), (gif, gif.read_bytes()[:12], list(videos.iterdir()))
             if SHOTS:
                 (pathlib.Path(SHOTS) / "video.gif").write_bytes(gif.read_bytes())
