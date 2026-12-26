@@ -64,7 +64,8 @@ fn recorded_cut_and_saved() {
 
     let got = info(&file).unwrap();
     assert_eq!((got.w, got.h, got.sound), (W as u32, H as u32, true));
-    assert!(got.pictures.abs_diff(made.info.pictures) <= 1, "{got:?}, {:?}", made.info);
+    // Exactly: only so is a video without cuts copied instead of being made again.
+    assert_eq!(got.pictures, made.info.pictures);
     let p = picture(&file, 60).unwrap();
     for (x, y, c) in [(10, 190, [200, 30, 40]), (630, 10, [30, 160, 60]), (10, 390, [30, 60, 200]), (630, 390, [240, 240, 240])] {
         near(&p, x, y, c);

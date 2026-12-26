@@ -16,6 +16,8 @@
   /** From pictures to points. */
   const px = (n: number) => ((n - f.view) / f.span) * width;
   const pc = (n: number) => ((n - f.view) / f.span) * 100;
+  /** The seen part of a cut, so that its label is in the middle of what is seen; its ends stay just outside. */
+  const seenPart = ([a, b]: Part): Part => [Math.max(-1, pc(a)), Math.min(101, pc(b))];
 
   // ---- Frames: new ones are only asked for when the view has settled
 
@@ -178,8 +180,8 @@
       {#each tiles as k (k.src)}<img src={k.src} alt="" draggable="false" style="left: {pc(k.from)}%; width: {((k.to - k.from) / f.span) * 100}%" />{/each}
     </div>
     {#if sound}<canvas bind:this={canvas} style="height: {WAVE}px"></canvas>{/if}
-    {#each f.c.cuts as c, i (c[0])}
-      <div class={['out', i === f.picked && 'picked']} style="left: {pc(c[0])}%; width: {((c[1] - c[0]) / f.span) * 100}%">
+    {#each f.c.cuts.map((c) => ({ c, at: seenPart(c) })) as { c, at: [a, b] }, i (c[0])}
+      <div class={['out', i === f.picked && 'picked']} hidden={b <= a} style="left: {a}%; width: {b - a}%">
         {#if wide(c) > 60}<span>{t('takenOut')}{wide(c) > 130 ? `, ${seconds(c[1] - c[0])}` : ''}</span>{/if}
       </div>
     {/each}
@@ -189,7 +191,7 @@
   {#each [['videoStart', f.ends[0]], ['videoEnd', f.ends[1]]] as const as [name, n] (name)}
     {#if pc(n) > -0.5 && pc(n) < 100.5}<div class={['handle', name]} title={t(name)} style="left: {pc(n)}%"><i></i></div>{/if}
   {/each}
-  {#if f.sel}<div class="sel" style="left: {pc(f.sel[0])}%; width: {((f.sel[1] - f.sel[0]) / f.span) * 100}%"></div>{/if}
+  {#if f.sel}<div class="clip"><div class="sel" style="left: {pc(f.sel[0])}%; width: {((f.sel[1] - f.sel[0]) / f.span) * 100}%"></div></div>{/if}
   {#each grips as g, i (i)}{#if pc(g.n) > -1 && pc(g.n) < 101}<div class={['grip', g.c]} style="left: {pc(g.n)}%"></div>{/if}{/each}
   {#if f.t >= f.view && f.t <= f.view + f.span}<div class="now" style="left: {pc(f.t)}%"></div>{/if}
 </div>
@@ -278,6 +280,9 @@
     --paper: rgba(23, 25, 28, 0.68);
     --lines: rgba(71, 76, 84, 0.86);
   }
+  .out[hidden] {
+    display: none;
+  }
   .out span {
     padding: 2px 8px;
     border-radius: 6px;
@@ -329,10 +334,16 @@
   .videoEnd {
     border-radius: 0 8px 8px 0;
   }
+  .clip {
+    position: absolute;
+    inset: 24px 0 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
   .sel {
     position: absolute;
-    top: 24px;
-    height: 92px;
+    top: 0;
+    bottom: 0;
     border-radius: 4px;
     background: rgba(245, 179, 1, 0.28);
     box-shadow: inset 0 0 0 3px #f5b301;

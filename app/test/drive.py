@@ -449,6 +449,25 @@ def film():
             assert cuts(1) == [one]
             check("a part is taken out, the beginning is cut off, and that is undone")
 
+            key = lambda k: app.js("main", press(k))
+            shift = lambda k: app.js("main", press(k).replace("bubbles", "shiftKey: true, bubbles"))
+            key("Escape"), key("Home"), shift("ArrowRight"), key("s"), key("ArrowRight"), key("ArrowRight")
+            app.until("it is split", lambda: doc()["splits"] == [30] and app.js("main", "document.querySelectorAll('.split').length") == 1)
+            tap = lambda x: app.js("main", stroke % (x, x, x))
+            tap(.02)
+            app.until("the first piece is selected", lambda: "Selected: 1 s" in words("main"))
+            key("+"), key("+")
+            app.until("it is larger", lambda: app.js("main", "!!document.querySelector('.map .part')"))
+            app.shot("main", "cutter-zoomed")
+            key("0"), key("Escape"), tap((one[0] + one[1]) / 2 / app.js("main", "document.querySelector('video').duration * 30"))
+            app.until("the cut is picked", lambda: "Taken out: " in words("main"))
+            app.shot("main", "cutter-picked")
+            key("Delete")
+            cuts(0)
+            app.js("main", press("z").replace("bubbles", ("metaKey" if MAC else "ctrlKey") + ": true, bubbles"))
+            assert cuts(1) == [one]
+            check("split, a piece selected, larger; a cut is put back")
+
             app.js("main", "document.querySelector('.play').click(), 1")
             end = app.until("it is played to its end", lambda: (lambda t: t if app.js("main", "document.querySelector('video').paused") else None)(app.js("main", "document.querySelector('video').currentTime")), 20)
             assert end > one[1] / 30, end

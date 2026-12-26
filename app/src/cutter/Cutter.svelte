@@ -1,7 +1,7 @@
 <script lang="ts">
   // A recorded video: parts can be taken out of it and put back, and what is left is saved as MP4 or GIF. The recording
   // itself is never changed.
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { api, type AppItem, type FilmDoc } from '../lib/api';
   import { app } from '../lib/info.svelte';
   import Icon from '../lib/Icon.svelte';
@@ -39,8 +39,10 @@
   });
   $effect(() => {
     if (!f || !video) return;
-    f.player = video;
-    f.go(f.t);
+    const film = f;
+    film.player = video;
+    // Only once: the time changes all the while it plays.
+    untrack(() => film.go(film.t));
   });
 
   const tenths = (n: number) => {

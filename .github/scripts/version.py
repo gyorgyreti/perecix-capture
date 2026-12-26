@@ -20,7 +20,7 @@ if len(sys.argv) > 1 and not re.fullmatch(r"\d+\.\d+\.\d+", sys.argv[1]):
 for name, count in JSON.items():
     change(name, r'^(\s*"version": ")([^"]+)(")', count)
 change("Cargo.toml", r'^(version = ")([^"]+)(")', 1)
-change("Cargo.lock", r'^(name = "(?:perecix-capture|capture-core|capture-screen)"\nversion = ")([^"]+)(")', 3)
+change("Cargo.lock", r'^(name = "(?:perecix-capture|capture-core|capture-screen|capture-video)"\nversion = ")([^"]+)(")', 4)
 if len(sys.argv) == 1 and len(set.union(*found.values())) != 1:
     sys.exit(f"the versions differ: {found}")
 print(sys.argv[1] if len(sys.argv) > 1 else set.union(*found.values()).pop())

@@ -78,7 +78,7 @@ pub fn save(app: &AppHandle, o: &Order) -> Result<Saved, String> {
     // Made in a folder of its own: the Mac's encoder leaves files of its own beside it, and nobody finds half a video.
     let own = st.data_dir.join("saving").join(capture::now().to_string());
     std::fs::create_dir_all(&own).map_err(text)?;
-    let part = own.join("video");
+    let part = own.join(if o.gif { "video.gif" } else { "video.mp4" });
 
     let stop = Arc::new(AtomicBool::new(false));
     if let Some(old) = st.films.saving.lock().insert(o.id.clone(), stop.clone()) {

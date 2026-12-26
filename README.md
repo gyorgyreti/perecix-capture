@@ -3,14 +3,18 @@
 [Magyarul](README.hu.md)
 
 Takes a picture of an area, a window, the screen or a whole web page, then you can draw on it, cut a band out of its middle,
-tear its edge and put it on a nice background. For Windows and macOS, with an extension for Chrome. Available in English
-and Hungarian. The pictures stay on your computer.
+tear its edge and put it on a nice background. It records video too, with sound, cuts it, and saves it as MP4 or GIF. For
+Windows and macOS, with an extension for Chrome. Available in English and Hungarian. The pictures and videos stay on your
+computer.
 
-- `crates/capture-core`: the library of pictures, the `.pcapture` file and the names of the files (Rust, with tests)
+- `crates/capture-core`: the library of pictures and videos, the `.pcapture` file and the names of the files (Rust, with tests)
 - `crates/capture-screen`: takes the picture of the screen or of one window, on both systems
+- `crates/capture-video`: records, reads and cuts video with the system's own encoders (on a Mac ScreenCaptureKit and
+  AVFoundation, on Windows Windows.Graphics.Capture, WASAPI and Media Foundation), and makes the GIF
 - `crates/perecix-tabs`: the tab at the edge of the screen; the same crate is in Perecix Notes and Perecix Safe
 - `app/src-tauri`: the app (Tauri 2): selecting on the frozen screen, hotkeys, tray icon, library, update
-- `app/src`: the interface (Svelte + TypeScript); the editor in `editor` is the same in the app and in the extension
+- `app/src`: the interface (Svelte + TypeScript); the editor in `editor` is the same in the app and in the extension,
+  the cutter of the videos is in `cutter`
 - `app/extension`: the Chrome extension
 - `.github/workflows`: GitHub builds, tries and releases them with these
 
@@ -30,7 +34,8 @@ and Hungarian. The pictures stay on your computer.
    Privacy & Security** → **Open Anyway**. This is needed only once.
 3. **Permission:** at the first picture macOS asks whether the app may see the screen. Turn on Perecix Capture in **System
    Settings → Privacy & Security → Screen & System Audio Recording**, then start the app again. If macOS says it is allowed
-   but the pictures are empty, use **Repair the permission** in the app's settings.
+   but the pictures are empty, use **Repair the permission** in the app's settings. The microphone has a permission of its
+   own: macOS asks for it when you first turn the microphone on for a video.
 
 ### Chrome
 
@@ -56,6 +61,7 @@ The app sits in the tray (on a Mac in the menu bar).
 | Ctrl+Shift+4 | the area of last time again |
 | Ctrl+Shift+5 | all of these in one bar |
 | Ctrl+Shift+6 | the picture on the clipboard, in the editor |
+| Ctrl+Shift+7 | a video; while it is being recorded, the end of it |
 
 Others can be chosen, or turned off, in **Settings → Shortcuts**.
 
@@ -80,6 +86,32 @@ Others can be chosen, or turned off, in **Settings → Shortcuts**.
 - **Saving:** PNG, JPG, WebP or PDF (one long page, or A4 pages), into the chosen folder (`Pictures/Perecix Capture`). Every
   capture is also in the library, in the folder's `Library` part, as a `.pcapture` file: it opens on Windows and on a Mac.
   It keeps the original picture, also what is covered, cut out or cut off, so send the saved picture to others, not this file.
+
+### Video
+
+- **Recording:** choose an area, a window or a screen, then in the bar what should be heard and seen: the microphone, the
+  sound of the computer, a ring around the clicks, and a countdown. While it is being recorded, the bar shows the time and how loud the microphone is;
+  you can pause, finish or throw it away. The bar, the frame and the notes of Perecix Notes are not in the video.
+- **If the recorded window is closed** or the disk is nearly full, the recording ends, and what was recorded is kept.
+- **In the cutter** drag along the frames and take the selected part out. The green handles cut off the beginning and the end.
+  What was taken out stays there striped: click it and put it back. The original recording never changes.
+- **Saving:** MP4 or GIF, in the original size or smaller, the whole or only the selected part, into the chosen folder
+  (`Videos/Perecix Capture`, on a Mac `Movies/Perecix Capture`). A file that is already there is never overwritten.
+- **In the library** a video is two files with the same name: the recording (`.mp4`) and its cuts (`.pcapture`). The recording
+  also holds what you have cut out, so send the saved video to others.
+
+| In the cutter | |
+|---|---|
+| Space | play, stop |
+| ← → | a frame; with Shift a second |
+| Home, End | the beginning and the end of the finished video |
+| I, O | the beginning and the end of the selection |
+| Delete | takes out the selection, or puts back the picked part |
+| S | split here |
+| K | saves the frame as a picture |
+| + − 0 | zoom; also Ctrl (Cmd) with the wheel |
+| Ctrl+Z, Ctrl+Shift+Z | undo, redo |
+| Ctrl+S | save |
 
 ## Development
 

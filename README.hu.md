@@ -3,14 +3,17 @@
 [In English](README.md)
 
 Képet készít egy területről, egy ablakról, a képernyőről vagy egy teljes weboldalról, aztán rajzolhatsz rá, kivehetsz egy
-sávot a közepéből, tépetté teheted a szélét, és szép háttérre teheted. Windowsra és macOS-re, Chrome-bővítménnyel. Magyarul
-és angolul. A képek a gépeden maradnak.
+sávot a közepéből, tépetté teheted a szélét, és szép háttérre teheted. Videót is felvesz, hanggal, megvágja, és MP4-be vagy
+GIF-be menti. Windowsra és macOS-re, Chrome-bővítménnyel. Magyarul és angolul. A képek és a videók a gépeden maradnak.
 
-- `crates/capture-core` – a képek könyvtára, a `.pcapture` fájl és a fájlnevek (Rust, tesztekkel)
+- `crates/capture-core` – a képek és videók könyvtára, a `.pcapture` fájl és a fájlnevek (Rust, tesztekkel)
 - `crates/capture-screen` – a képernyő vagy egy ablak képe, mindkét rendszeren
+- `crates/capture-video` – videó felvétele, olvasása és vágása a rendszer saját kódolóival (Macen ScreenCaptureKit és
+  AVFoundation, Windowson Windows.Graphics.Capture, WASAPI és Media Foundation), és a GIF készítése
 - `crates/perecix-tabs` – a képernyő szélén lévő fül; ugyanez a crate van a Perecix Notesban és a Perecix Safe-ben is
 - `app/src-tauri` – az alkalmazás (Tauri 2): kijelölés a kimerevített képen, gyorsbillentyűk, tálcaikon, könyvtár, frissítés
-- `app/src` – a felület (Svelte + TypeScript); az `editor` mappában lévő szerkesztő ugyanaz az appban és a bővítményben
+- `app/src` – a felület (Svelte + TypeScript); az `editor` mappában lévő szerkesztő ugyanaz az appban és a
+  bővítményben, a videók vágója a `cutter` mappában van
 - `app/extension` – a Chrome-bővítmény
 - `.github/workflows` – a GitHub ezekkel építi, próbálja ki és adja ki őket
 
@@ -31,6 +34,7 @@ sávot a közepéből, tépetté teheted a szélét, és szép háttérre tehete
 3. **Engedély:** az első képnél a macOS megkérdezi, láthatja-e az app a képernyőt. Kapcsold be a Perecix Capture-t a
    **Rendszerbeállítások → Adatvédelem és biztonság → Képernyő- és rendszerhang-felvétel** részben, majd indítsd újra az
    appot. Ha a macOS szerint megvan az engedély, de a képek üresek, az app beállításaiban ott van **Az engedély javítása**.
+   A mikrofonnak külön engedélye van: a macOS akkor kérdezi meg, amikor először kapcsolod be a mikrofont egy videóhoz.
 
 ### Chrome
 
@@ -58,6 +62,7 @@ Az app a tálcán ül (Macen a menüsorban).
 | Ctrl+Shift+4 | a legutóbbi terület újra |
 | Ctrl+Shift+5 | mindezek egy sávban |
 | Ctrl+Shift+6 | a vágólapon lévő kép a szerkesztőben |
+| Ctrl+Shift+7 | videó; felvétel közben a felvétel vége |
 
 A **Beállítások → Gyorsbillentyűk** résznél mást is választhatsz, vagy kikapcsolhatod őket.
 
@@ -82,6 +87,32 @@ A **Beállítások → Gyorsbillentyűk** résznél mást is választhatsz, vagy
 - **Mentés:** PNG, JPG, WebP vagy PDF (egy hosszú oldal vagy A4-es lapok), a választott mappába (`Képek/Perecix Capture`).
   Minden kép a könyvtárban is ott van, a mappa `Library` részében, `.pcapture` fájlként: Windowson és Macen is megnyílik.
   Ez az eredeti képet őrzi, azt is, amit letakartál, kivágtál vagy levágtál, ezért másnak a mentett képet küldd, ne ezt a fájlt.
+
+### Videó
+
+- **Felvétel:** válassz egy területet, egy ablakot vagy egy képernyőt, aztán a sávban azt, hogy mi hallatszódjon és látszódjon:
+  a mikrofon, a gép hangja, egy karika a kattintások körül, és legyen-e visszaszámlálás. Felvétel közben a sáv mutatja az időt és a mikrofon hangerejét;
+  szüneteltetheted, befejezheted vagy eldobhatod. A sáv, a keret és a Perecix Notes cetlijei nincsenek rajta a videón.
+- **Ha a felvett ablak bezárul,** vagy majdnem betelt a lemez, a felvétel véget ér, és ami addig elkészült, megmarad.
+- **A vágóban** húzd végig az egeret a képkockákon, és vedd ki a kijelölt részt. A zöld fogók az elejét és a végét vágják le.
+  Ami kikerült, csíkosan ott marad: kattints rá, és rakd vissza. Az eredeti felvétel sosem változik.
+- **Mentés:** MP4 vagy GIF, eredeti vagy kisebb méretben, az egész vagy csak a kijelölt rész, a választott mappába
+  (`Videók/Perecix Capture`, Macen `Filmek/Perecix Capture`). Meglévő fájlt sosem ír felül.
+- **A könyvtárban** egy videó két azonos nevű fájl: a felvétel (`.mp4`) és a vágásai (`.pcapture`). A felvételben az is benne
+  van, amit kivágtál, ezért másnak a mentett videót küldd.
+
+| A vágóban | |
+|---|---|
+| Szóköz | lejátszás, megállítás |
+| ← → | egy képkocka; Shifttel egy másodperc |
+| Home, End | a kész videó eleje és vége |
+| I, O | a kijelölés eleje és vége |
+| Delete | kiveszi a kijelölést, vagy visszarakja a kiválasztott részt |
+| S | vágás itt |
+| K | a képkocka mentése képként |
+| + − 0 | nagyítás; Ctrl (Cmd) és görgő is |
+| Ctrl+Z, Ctrl+Shift+Z | visszavonás, mégis |
+| Ctrl+S | mentés |
 
 ## Fejlesztés
 

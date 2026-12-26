@@ -61,6 +61,8 @@ impl Writer {
             let how = mf.attributes()?;
             how.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, card.into())?;
             how.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1)?;
+            // Otherwise the end of the file's name would tell it.
+            how.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4)?;
             let writer = mf.writer(&wide(file), &how)?;
             let wanted = [(MF_MT_AVG_BITRATE, bits), (MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32), (MF_MT_MAX_KEYFRAME_SPACING, FPS)];
             let video = writer.AddStream(&picture(MFVideoFormat_H264, &wanted)?)?;
@@ -201,7 +203,8 @@ impl Reader {
             let has_sound = reader.GetNativeMediaType(AUDIO, 0).is_ok();
             let long = reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION)?;
             let long = u64::try_from(&long).map_err(Trouble::from)?;
-            let pictures = (long as f64 / TICKS as f64 * f64::from(FPS)).round() as u64;
+            // The sound may end a little after the last picture.
+            let pictures = (long as f64 / TICKS as f64 * f64::from(FPS) + 0.05).floor() as u64;
             let info = Info { w: (size >> 32) as u32, h: size as u32, pictures, sound: has_sound };
             reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)?;
             if !sound {
