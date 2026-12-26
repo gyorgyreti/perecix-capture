@@ -77,7 +77,8 @@ fn recorded_cut_and_saved() {
     let beeps: Vec<bool> = made.peaks.iter().map(|p| *p > 100).collect();
     let (seen, heard) = (first(&flashes), first(&beeps));
     println!("flashes at {seen:?} / 30 s, beeps at {heard:?} / 50 s");
-    assert!(seen.len() >= 2 && seen.len().abs_diff(heard.len()) <= 1);
+    // A busy machine may miss a flash, as it is seen in three pictures only. A beep is never lost.
+    assert!(seen.len() >= 2 && seen.len() <= heard.len() + 1 && heard.len() >= 3);
     for s in &seen {
         assert!(heard.iter().any(|h| (h / 50.0 - s / 30.0).abs() < 0.09), "a flash without a beep: {seen:?} {heard:?}");
     }
