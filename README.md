@@ -11,11 +11,12 @@ computer.
 - `crates/capture-screen`: takes the picture of the screen or of one window, on both systems
 - `crates/capture-video`: records, reads and cuts video with the system's own encoders (on a Mac ScreenCaptureKit and
   AVFoundation, on Windows Windows.Graphics.Capture, WASAPI and Media Foundation), and makes the GIF
-- `crates/perecix-tabs`: the tab at the edge of the screen; the same crate is in Perecix Notes and Perecix Safe
 - `app/src-tauri`: the app (Tauri 2): selecting on the frozen screen, hotkeys, tray icon, library, update
 - `app/src`: the interface (Svelte + TypeScript); the editor in `editor` is the same in the app and in the extension,
   the cutter of the videos is in `cutter`
 - `app/extension`: the Chrome extension
+- [perecix-common](https://github.com/gyorgyreti/perecix-common): what the Perecix apps have in common (the tab at the edge of
+  the screen, the logo, the colours, updating, starting with the system) is in a repository of its own
 - `.github/workflows`: GitHub builds, tries and releases them with these
 
 ## Installing

@@ -7,6 +7,8 @@ use capture_core::names;
 use capture_core::{Item, Meta, Opened};
 use capture_screen::Picture;
 use percent_encoding::percent_decode_str;
+use perecix_desktop::autostart;
+use perecix_desktop::updater::{self, UpdateInfo};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::ipc::{InvokeBody, Request, Response};
@@ -17,8 +19,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::capture::{self, Begin, Choice};
 use crate::state::{self, App, Info, View};
 use crate::film::{self, Order, Saved};
-use crate::updater::{self, UpdateInfo};
-use crate::{autostart, files, hotkeys, video, windows};
+use crate::{files, hotkeys, video, windows, NAME};
 
 type Said<T> = Result<T, String>;
 
@@ -86,13 +87,13 @@ pub fn sample_name(app: AppHandle, pattern: String) -> String {
 
 #[tauri::command]
 pub fn get_autostart(app: AppHandle) -> bool {
-    autostart::is_enabled(&app)
+    autostart::is_enabled(&app, NAME)
 }
 
 #[tauri::command]
 pub fn set_autostart(app: AppHandle, on: bool) -> Said<bool> {
-    autostart::set(&app, on).map_err(|_| app.state::<App>().tr("e_autostart"))?;
-    Ok(autostart::is_enabled(&app))
+    autostart::set(&app, NAME, on).map_err(|_| app.state::<App>().tr("e_autostart"))?;
+    Ok(autostart::is_enabled(&app, NAME))
 }
 
 /// The fonts a text can be written with.
@@ -491,9 +492,18 @@ pub async fn drag_out(app: AppHandle, window: WebviewWindow, id: String) -> Said
 
 // ---- Update
 
+fn update_text(app: &AppHandle, e: updater::Error) -> String {
+    let st = app.state::<App>();
+    match e {
+        updater::Error::Check => st.tr("e_update_check"),
+        updater::Error::Nothing => st.tr("e_update_none"),
+        updater::Error::Install(why) => format!("{} ({why})", st.tr("e_update_install")),
+    }
+}
+
 #[tauri::command]
 pub async fn update_check(app: AppHandle) -> Said<Option<UpdateInfo>> {
-    updater::check(&app).await
+    updater::check(&app).await.map_err(|e| update_text(&app, e))
 }
 
 #[tauri::command]
@@ -503,5 +513,5 @@ pub fn update_pending(app: AppHandle) -> Option<UpdateInfo> {
 
 #[tauri::command]
 pub async fn update_install(app: AppHandle) -> Said<()> {
-    updater::install(app).await
+    updater::install(app.clone()).await.map_err(|e| update_text(&app, e))
 }

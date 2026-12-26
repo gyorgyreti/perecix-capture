@@ -10,11 +10,12 @@ GIF-be menti. Windowsra és macOS-re, Chrome-bővítménnyel. Magyarul és angol
 - `crates/capture-screen` – a képernyő vagy egy ablak képe, mindkét rendszeren
 - `crates/capture-video` – videó felvétele, olvasása és vágása a rendszer saját kódolóival (Macen ScreenCaptureKit és
   AVFoundation, Windowson Windows.Graphics.Capture, WASAPI és Media Foundation), és a GIF készítése
-- `crates/perecix-tabs` – a képernyő szélén lévő fül; ugyanez a crate van a Perecix Notesban és a Perecix Safe-ben is
 - `app/src-tauri` – az alkalmazás (Tauri 2): kijelölés a kimerevített képen, gyorsbillentyűk, tálcaikon, könyvtár, frissítés
 - `app/src` – a felület (Svelte + TypeScript); az `editor` mappában lévő szerkesztő ugyanaz az appban és a
   bővítményben, a videók vágója a `cutter` mappában van
 - `app/extension` – a Chrome-bővítmény
+- [perecix-common](https://github.com/gyorgyreti/perecix-common) – ami a Perecix appokban közös (a fül a képernyő szélén, a logó, a
+  színek, a frissítés, az indítás a rendszerrel), az külön tárhelyen van
 - `.github/workflows` – a GitHub ezekkel építi, próbálja ki és adja ki őket
 
 ## Telepítés
