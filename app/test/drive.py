@@ -143,9 +143,20 @@ def main():
             app.ask(pointer=[0, 0, False])
             k = app.js("tab", "devicePixelRatio")
             unit = k if MAC else 1
-            where = lambda w="tab": [n / unit for n in app.ask(windows=True)[w]["at"]]
+            def where(name="tab"):
+                """The tab itself: its window is larger."""
+                x, y, w, h = [n / unit for n in app.ask(windows=True)[name]["at"]]
+                if name != "tab":
+                    return [x, y, w, h]
+                k = app.js("tab", "devicePixelRatio") / unit
+                r = [n * k for n in app.js("tab", "(r => [r.x, r.y, r.width, r.height])(document.querySelector('.tab').getBoundingClientRect())")]
+                return [x + r[0], y + r[1], r[2], r[3]]
+            # Of the tab's window. It is always the same: a window that gets another size is not seen for a moment.
+            size = lambda: sorted(app.ask(windows=True)["tab"]["at"][2:])
             app.until("the tab", lambda: app.visible("tab") and app.js("tab", "!!document.querySelector('.tab.right')"))
             wish = json.loads((folder / "data" / "tabs" / "capture.json").read_text())
+            app.until("it is all there: it slides in", lambda: abs(where()[0] + where()[2] - wish["area"][0] - wish["area"][2]) < 0.1)
+            always = size()
             x, y, w, h = where()
             assert abs(w - wish["short"]) < 2 and abs(h - wish["long"]) < 2 and abs(x + w - wish["area"][0] - wish["area"][2]) < 2, (where(), wish)
             (folder / "data" / "tabs" / "safe.json").write_text(json.dumps({**wish, "app": "safe", "rank": 0}))
@@ -170,9 +181,10 @@ def main():
             left, top, wide, tall = wish["area"]
             app.ask(pointer=[x + w / 2, y + h / 2, True])
             app.js("tab", touch("pointerdown", 0)), app.js("tab", touch("pointermove", 20))
-            app.until("it is dragged", lambda: app.js("tab", "!!document.querySelector('.drag')"))
+            app.until("it is dragged", lambda: app.js("tab", "!!document.querySelector('.drag')") and (folder / "data" / "tabs" / "now.moving").exists())
             app.ask(pointer=[left + 5, top + tall / 2, True])
-            app.until("it is at the left edge, its window is larger", lambda: abs(where()[0] - left) < 2 and where()[2] > w * 2)
+            app.until("it is at the left edge, and thicker", lambda: abs(where()[0] - left) < 2 and where()[2] > w * 1.3)
+            assert size() == always, (size(), always)
             app.shot("tab", "tab-dragged")
             tabs = folder / "data" / "tabs"
             # A real hand: many small steps down past the other tab, and fast ones. The tab is always at the pointer, and tells
@@ -205,6 +217,7 @@ def main():
                 app.until("it is let go", lambda: abs(where()[2] - w) < 2 and not (tabs / "now.moving").exists())
                 mine, its = room * moving["wish"]["ratio"], room * dict(moving["places"]).get("safe", other["ratio"])
                 assert abs(where()[1] - top - mine) < 2, (where(), top + mine)
+                assert size() == always, (size(), always)
                 return mine, its
             seen = follow(at + h * .7)
             mine, its = let_go(at + h * .7)
@@ -218,7 +231,7 @@ def main():
             x, y, grab = left + wide - 3, where()[1] + h / 2, 0
             app.ask(pointer=[x, y, True])
             app.js("tab", touch("pointerdown", 0)), app.js("tab", touch("pointermove", 20))
-            app.until("it is dragged", lambda: app.js("tab", "!!document.querySelector('.drag')"))
+            app.until("it is dragged", lambda: app.js("tab", "!!document.querySelector('.drag')") and (tabs / "now.moving").exists())
             way = 1 if its > mine else -1
             goal = top + its + h / 2 - way * h * .7
             for i in range(1, 31):
@@ -478,7 +491,15 @@ def film():
               return true;
             })()"""
             pull = lambda a, b: app.js("main", stroke % (a, b, b))
-            doc = lambda: json.loads(zipfile.ZipFile(saved()[0]).read("doc.json"))
+            def doc():
+                for left in range(50, -1, -1):
+                    try:
+                        with zipfile.ZipFile(saved()[0]) as z:
+                            return json.loads(z.read("doc.json"))
+                    except PermissionError:  # Windows, while the app puts the new file in the place of the old one
+                        if not left:
+                            raise
+                        time.sleep(.1)
             def cuts(n):
                 return app.until(f"{n} cuts are saved", lambda: (lambda c: c if len(c) == n else None)(doc()["cuts"]) if n else doc()["cuts"] == [])
             pull(.3, .6)
