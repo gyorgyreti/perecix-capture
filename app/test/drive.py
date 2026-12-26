@@ -527,6 +527,7 @@ import tkinter as tk
 w = tk.Tk(); w.title("Four colours"); w.geometry("400x300+200+150"); w.attributes("-topmost", True); w.resizable(False, False)
 for i, c in enumerate({COLORS}): tk.Frame(w, bg="#%02x%02x%02x" % c).place(relx=i % 2 / 2, rely=i // 2 / 2, relwidth=.5, relheight=.5)
 w.update()
+scale = 1
 if {MAC}:
     # On every desktop, also over a full screen program.
     import ctypes, ctypes.util
@@ -537,13 +538,15 @@ if {MAC}:
     all = call(program, b"windows")
     for i in range(call(all, b"count", give=ctypes.c_ulong)):
         n = call(all, b"objectAtIndex:", i); call(n, b"setCollectionBehavior:", 257); call(n, b"orderFrontRegardless")
+    scale = int(call(call(o.objc_getClass(b"NSScreen"), b"mainScreen"), b"backingScaleFactor", give=ctypes.c_double))
     w.update()
-print(w.winfo_rootx(), w.winfo_rooty(), w.winfo_screenwidth(), w.winfo_screenheight(), flush=True); w.mainloop()
+print(w.winfo_rootx(), w.winfo_rooty(), w.winfo_screenwidth(), w.winfo_screenheight(), scale, flush=True); w.mainloop()
 """
 
 
 def real():
     """The real screen, with a real window on it, and the real clipboard."""
+    global SCALE
     import tkinter
     with tempfile.TemporaryDirectory() as d:
         folder = pathlib.Path(d)
@@ -552,7 +555,7 @@ def real():
         off = dict.fromkeys(["area", "window", "screen", "again", "bar", "clipboard", "video"], "")
         (folder / "data" / "settings.json").write_text(json.dumps({"language": "en", "folder": str(pictures), "hotkeys": off, "also_copy": True}))
         other = subprocess.Popen([sys.executable, "-c", WINDOW], stdout=subprocess.PIPE, text=True)
-        x, y, w, h = map(int, other.stdout.readline().split())
+        x, y, w, h, SCALE = map(int, other.stdout.readline().split())
         time.sleep(1)
         app = App(folder)
         reader = tkinter.Tk()
@@ -626,6 +629,38 @@ def real():
             app.until("the editor", lambda: app.visible("main") and app.js("main", "document.querySelector('main canvas')?.width > 0"))
             app.until("its size", lambda: app.js("main", f"document.body.innerText.includes('{400 * SCALE} × {300 * SCALE}')"))
             check("it was on the clipboard too, and opens from there in the editor")
+
+            # A video of the same place, with the app's own bar right over it: the bar must not be in it.
+            videos = lambda: list((pictures / "Library").rglob("*.mp4"))
+            app.ask(start="video")
+            app.until("the overlay", lambda: app.visible("overlay-0"))
+            app.js("overlay-0", drag((x, y), (x + 400, y + 300)))
+            app.js("overlay-0", press("Enter"))
+            app.until("the bar", lambda: app.visible("rec-bar") and app.js("rec-bar", click("3 s countdown")))
+            app.until("no countdown", lambda: not json.loads((folder / "data" / "settings.json").read_text())["video"]["count"])
+            app.js("rec-bar", click("Start recording"))
+            app.until("it is being recorded", lambda: "recording" in (app.js("rec-bar", "document.body.innerText") or ""), 30)
+            assert app.ask(move="rec-bar", to=[x - 60, y + 180]) is True
+            time.sleep(3)
+            place = app.ask(windows=True)["rec-bar"]
+            assert place["visible"] and place["at"][0] < (x + 100) * (SCALE if MAC else 1) and place["at"][1] < (y + 225) * (SCALE if MAC else 1), place
+            app.ask(start="video")
+            app.until("the video's preview", lambda: videos() and app.visible("preview") and app.js("preview", click("Cut")), 30)
+            app.until("the cutter", lambda: app.js("main", "document.querySelector('video')?.readyState >= 2"), 30)
+            before = library()
+            app.js("main", press("End")), app.js("main", press("k"))
+            app.until("the frame", lambda: library() == before + 1)
+            time.sleep(.3)
+            newest = max((pictures / "Library").rglob("*.pcapture"), key=lambda f: f.stat().st_mtime)
+            with zipfile.ZipFile(newest) as z:
+                data = z.read(next(n for n in z.namelist() if "base" in n))
+            if SHOTS:
+                (pathlib.Path(SHOTS) / "real-video.mp4").write_bytes(videos()[0].read_bytes())
+                (pathlib.Path(SHOTS) / "real-frame.png").write_bytes(data)
+            p = tkinter.PhotoImage(master=reader, data=data)
+            assert (p.width(), p.height()) == (400 * SCALE, 300 * SCALE), (p.width(), p.height())
+            four(p, 0, 0, "the video")
+            check("a video of an area, without the app's own bar over it")
         finally:
             other.kill()
             app.p.stdin.close()
