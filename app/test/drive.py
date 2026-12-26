@@ -582,6 +582,11 @@ def real():
                 got = p.get(left + (100 + i % 2 * 200) * SCALE, top + (75 + i // 2 * 150) * SCALE)
                 assert max(abs(a - b) for a, b in zip(got, c)) < 12, f"{what}: {got} instead of {c}"
 
+        def overlay():
+            """The overlay of the main screen, where the window is: with several screens it can have any number."""
+            seen = [(k, v["at"]) for k, v in app.ask(windows=True).items() if k.startswith("overlay-") and v["visible"]]
+            return next((k for k, at in seen if len(seen) == 1 or at[:2] == [0, 0]), None)
+
         done = []
         def check(name):
             done.append(name)
@@ -592,7 +597,7 @@ def real():
             if not MAC:
                 app.ask(start="screen")
                 # With several screens one has to be chosen: the main one, where the window is.
-                mine = app.until("the picture or the choice", lambda: app.visible("preview") or next((k for k, v in app.ask(windows=True).items() if k.startswith("overlay-") and v["visible"] and v["at"] == [0, 0, w, h]), None))
+                mine = app.until("the picture or the choice", lambda: app.visible("preview") or overlay())
                 if mine is not True:
                     app.js(mine, drag((w // 2, h // 2), (w // 2, h // 2)))
                 p = saved("screen")
@@ -602,11 +607,11 @@ def real():
 
             taken = library()
             app.ask(start="window")
-            app.until("the overlay", lambda: app.visible("overlay-0"))
+            mine = app.until("the overlay", overlay)
             over = drag((x + 50, y + 50), (x + 50, y + 50))
-            app.js("overlay-0", over.split("at('pointerdown'")[0] + "return true; })()")
-            app.until("our own window under the pointer", lambda: app.js("overlay-0", "document.body.innerText.includes('Four colours')"), 3)
-            app.js("overlay-0", over)
+            app.js(mine, over.split("at('pointerdown'")[0] + "return true; })()")
+            app.until("our own window under the pointer", lambda: app.js(mine, "document.body.innerText.includes('Four colours')"), 3)
+            app.js(mine, over)
             app.until("the second picture", lambda: library() == taken + 1)
             p = saved("window")
             side = p.width() - 400 * SCALE
@@ -615,9 +620,9 @@ def real():
             check("one window, by itself")
 
             app.ask(start="area")
-            app.until("the overlay", lambda: app.visible("overlay-0"))
-            app.js("overlay-0", drag((x, y), (x + 400, y + 300)))
-            app.js("overlay-0", press("Enter"))
+            mine = app.until("the overlay", overlay)
+            app.js(mine, drag((x, y), (x + 400, y + 300)))
+            app.js(mine, press("Enter"))
             app.until("the third picture", lambda: library() == taken + 2)
             p = saved("area")
             assert (p.width(), p.height()) == (400 * SCALE, 300 * SCALE), (p.width(), p.height())
@@ -633,9 +638,9 @@ def real():
             # A video of the same place, with the app's own bar right over it: the bar must not be in it.
             videos = lambda: list((pictures / "Library").rglob("*.mp4"))
             app.ask(start="video")
-            app.until("the overlay", lambda: app.visible("overlay-0"))
-            app.js("overlay-0", drag((x, y), (x + 400, y + 300)))
-            app.js("overlay-0", press("Enter"))
+            mine = app.until("the overlay", overlay)
+            app.js(mine, drag((x, y), (x + 400, y + 300)))
+            app.js(mine, press("Enter"))
             app.until("the bar", lambda: app.visible("rec-bar") and app.js("rec-bar", click("3 s countdown")))
             app.until("no countdown", lambda: not json.loads((folder / "data" / "settings.json").read_text())["video"]["count"])
             app.js("rec-bar", click("Start recording"))
@@ -643,7 +648,10 @@ def real():
             assert app.ask(move="rec-bar", to=[x - 60, y + 180]) is True
             time.sleep(3)
             place = app.ask(windows=True)["rec-bar"]
-            assert place["visible"] and place["at"][0] < (x + 100) * (SCALE if MAC else 1) and place["at"][1] < (y + 225) * (SCALE if MAC else 1), place
+            # Over the lower right colour, which is looked at in the video.
+            unit = SCALE if MAC else 1
+            left, top, wide, high = place["at"]
+            assert place["visible"] and left < (x + 300) * unit < left + wide and top < (y + 225) * unit < top + high, place
             app.ask(start="video")
             app.until("the video's preview", lambda: videos() and app.visible("preview") and app.js("preview", click("Cut")), 30)
             app.until("the cutter", lambda: app.js("main", "document.querySelector('video')?.readyState >= 2"), 30)
