@@ -491,7 +491,15 @@ def film():
               return true;
             })()"""
             pull = lambda a, b: app.js("main", stroke % (a, b, b))
-            doc = lambda: json.loads(zipfile.ZipFile(saved()[0]).read("doc.json"))
+            def doc():
+                for left in range(50, -1, -1):
+                    try:
+                        with zipfile.ZipFile(saved()[0]) as z:
+                            return json.loads(z.read("doc.json"))
+                    except PermissionError:  # Windows, while the app puts the new file in the place of the old one
+                        if not left:
+                            raise
+                        time.sleep(.1)
             def cuts(n):
                 return app.until(f"{n} cuts are saved", lambda: (lambda c: c if len(c) == n else None)(doc()["cuts"]) if n else doc()["cuts"] == [])
             pull(.3, .6)
