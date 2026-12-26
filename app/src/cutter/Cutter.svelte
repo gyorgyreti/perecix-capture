@@ -456,6 +456,15 @@
     border-color: transparent;
     padding: 0 10px;
   }
+  /* In a narrower window everything still fits into one row. */
+  @media (max-width: 1120px) {
+    .tools kbd {
+      display: none;
+    }
+    input[type='range'] {
+      width: 72px;
+    }
+  }
   .under {
     position: relative;
     min-height: 48px;

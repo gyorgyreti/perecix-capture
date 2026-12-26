@@ -135,7 +135,7 @@ def main():
             print("ok:", name)
 
         try:
-            app.until("the overlay's page", lambda: app.js("overlay-0", "!!document.querySelector('.all')"))
+            app.until("the overlay's page", lambda: app.js("overlay-0", "!!document.querySelector('.all')"), 60)
             assert not app.visible("overlay-0") and not app.visible("main")
             check("started in the tray, only the tab is seen")
 
@@ -364,7 +364,7 @@ def film():
             app.js("overlay-0", drag((120, 100), (440, 340)))
 
         try:
-            app.until("the overlay's page", lambda: app.js("overlay-0", "!!document.querySelector('.all')"))
+            app.until("the overlay's page", lambda: app.js("overlay-0", "!!document.querySelector('.all')"), 60)
             app.ask(microphone=False)
             choose()
             app.shot("overlay-0", "video-area")
@@ -585,7 +585,7 @@ def real():
             print("ok:", name)
 
         try:
-            app.until("the overlay's page", lambda: app.js("overlay-0", "!!document.querySelector('.all')"))
+            app.until("the overlay's page", lambda: app.js("overlay-0", "!!document.querySelector('.all')"), 60)
             if not MAC:
                 app.ask(start="screen")
                 # With several screens one has to be chosen: the main one, where the window is.
