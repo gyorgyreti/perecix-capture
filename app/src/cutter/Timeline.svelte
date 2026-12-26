@@ -4,7 +4,7 @@
   import { api, type Part } from '../lib/api';
   import { clock, FPS } from '../lib/time';
   import { t } from '../lib/ui.svelte';
-  import type { Cuts } from './cuts';
+  import { slid, type Cuts } from './cuts';
   import type { Film } from './state.svelte';
 
   let { f, seconds }: { f: Film; seconds: (pictures: number) => string } = $props();
@@ -78,8 +78,10 @@
 
   // ---- Pointer
 
-  type Grab = 'seek' | 'range' | 'from' | 'to' | 'cut-from' | 'cut-to' | 'start' | 'end';
-  let grab: { kind: Grab; x: number; at: number; base: Cuts; now: number; cut: Part | null; moved: boolean } | null = null, last: PointerEvent | null = null, panning = 0;
+  type Grab = 'seek' | 'range' | 'whole' | 'from' | 'to' | 'cut-from' | 'cut-to' | 'start' | 'end';
+  let grab: { kind: Grab; x: number; at: number; base: Cuts; now: number; cut: Part | null; sel: Part | null; moved: boolean } | null = null, last: PointerEvent | null = null, panning = 0;
+  /** What a press would take hold of here: the pointer's shape tells it. */
+  let over = $state<Grab>('range');
 
   const where = (e: { clientX: number }) => e.clientX - box!.getBoundingClientRect().left;
   const timeAt = (x: number) => Math.max(0, Math.min(f.all, f.view + (x / width) * f.span));
@@ -92,8 +94,13 @@
   function what(x: number, y: number): Grab {
     const near = (n: number) => Math.abs(px(n) - x) <= NEAR, [a, b] = f.ends;
     if (y < RULER) return 'seek';
-    if (f.sel && near(f.sel[0])) return 'from';
-    if (f.sel && near(f.sel[1])) return 'to';
+    if (f.sel) {
+      // Something always stays between the two ends of a narrow one, to move it by.
+      const [from, to] = f.sel.map(px), inside = Math.min(NEAR, (to - from) / 3);
+      if (x >= from - NEAR && x <= from + inside) return 'from';
+      if (x <= to + NEAR && x >= to - inside) return 'to';
+      if (x > from && x < to && f.sel[1] - f.sel[0] < f.all) return 'whole';
+    }
     if (f.cut && f.cut[0] > 0 && near(f.cut[0])) return 'cut-from';
     if (f.cut && f.cut[1] < f.all && near(f.cut[1])) return 'cut-to';
     if (x >= px(a) - 16 && x <= px(a) + 6) return 'start';
@@ -103,13 +110,16 @@
 
   function down(e: PointerEvent) {
     if (e.button) return;
-    const x = where(e), kind = what(x, e.clientY - box!.getBoundingClientRect().top);
+    const x = where(e), kind = (over = what(x, e.clientY - box!.getBoundingClientRect().top));
     box!.setPointerCapture(e.pointerId);
-    grab = { kind, x, at: timeAt(x), base: f.c, now: f.t, cut: f.cut, moved: false };
+    grab = { kind, x, at: timeAt(x), base: f.c, now: f.t, cut: f.cut, sel: f.sel, moved: false };
     if (kind === 'seek') f.go(timeAt(x), true);
   }
   function move(e: PointerEvent) {
-    if (!grab) return;
+    if (!grab) {
+      over = what(where(e), e.clientY - box!.getBoundingClientRect().top);
+      return;
+    }
     last = e;
     const g = grab, x = where(e);
     if (g.kind !== 'seek' && !g.moved && Math.abs(x - g.x) < 5) return;
@@ -121,6 +131,9 @@
       f.picked = -1;
       f.sel = a === b ? null : [Math.min(a, b), Math.max(a, b)];
       f.go(b > a ? b - 1 : b, true);
+    } else if (g.kind === 'whole') {
+      f.sel = slid(g.sel!, now - g.at, f.all, all, (SNAP / width) * f.span);
+      f.go(f.sel[0], true);
     } else if (g.kind === 'from') {
       const at = Math.min(snapped(now, all), f.sel![1] - 1);
       f.sel = [at, f.sel![1]];
@@ -142,14 +155,15 @@
     f.look(f.view + (Math.sign(past) * Math.min(120, Math.abs(past) + 20) * f.span) / width / 12);
     move(last);
   }
-  function up() {
+  function up(e: PointerEvent) {
     const g = grab;
     grab = null;
     if (!g) return;
-    if (g.kind === 'range' && !g.moved) {
+    if ((g.kind === 'range' || g.kind === 'whole') && !g.moved) {
       f.go(g.at, true);
       f.pick(g.at);
     } else if (g.moved && f.c !== g.base) f.keep(f.c, g.base);
+    over = what(where(e), e.clientY - box!.getBoundingClientRect().top);
   }
   function wheel(e: WheelEvent) {
     if (e.ctrlKey || e.metaKey) {
@@ -173,7 +187,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<div class="line" role="group" aria-label={t('timeline')} tabindex="0" bind:this={box} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} onwheel={wheel}>
+<div class="line" role="group" aria-label={t('timeline')} tabindex="0" data-over={over} bind:this={box} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} onwheel={wheel}>
   <div class="ruler">{#each ticks as k (k.at)}<span style="left: {pc(k.at)}%">{k.text}</span>{/each}</div>
   <div class="strip">
     <div class="frames" style="height: {tall}px">
@@ -242,6 +256,18 @@
     background: var(--surface-2);
     overflow: hidden;
     cursor: text;
+  }
+  .line:is([data-over='from'], [data-over='to'], [data-over='cut-from'], [data-over='cut-to'], [data-over='start'], [data-over='end']),
+  .line:is([data-over='from'], [data-over='to'], [data-over='cut-from'], [data-over='cut-to'], [data-over='start'], [data-over='end']) * {
+    cursor: ew-resize;
+  }
+  .line[data-over='whole'],
+  .line[data-over='whole'] * {
+    cursor: grab;
+  }
+  .line[data-over='whole']:active,
+  .line[data-over='whole']:active * {
+    cursor: grabbing;
   }
   .frames {
     position: absolute;

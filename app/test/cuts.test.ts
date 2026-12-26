@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cutAt, ends, kept, length, merged, moved, piece, readCuts, split, take, trimmed, type Cuts } from '../src/cutter/cuts.ts';
+import { cutAt, ends, kept, length, merged, moved, piece, readCuts, slid, split, take, trimmed, type Cuts } from '../src/cutter/cuts.ts';
 
 const none: Cuts = { cuts: [], splits: [] };
 
@@ -39,6 +39,16 @@ test('a side of a cut can be moved', () => {
   assert.deepEqual(moved(c, c.cuts[1], 0, 30, 100), { at: 30, cuts: [[10, 20], [30, 50]] });
   assert.deepEqual(moved(c, c.cuts[1], 0, 70, 100), { at: 49, cuts: [[10, 20], [49, 50]] });
   assert.deepEqual(moved(c, c.cuts[1], 0, 15, 100).cuts, [[10, 50]]);
+});
+
+test('a selection moves as a whole', () => {
+  assert.deepEqual(slid([20, 40], 12.4, 100, [], 5), [32, 52]);
+  assert.deepEqual(slid([20, 40], -50, 100, [], 5), [0, 20]);
+  assert.deepEqual(slid([20, 40], 500, 100, [], 5), [80, 100]);
+  // Its beginning or its end stops at a place, the nearer one.
+  assert.deepEqual(slid([20, 40], 12, 100, [30, 90], 5), [30, 50]);
+  assert.deepEqual(slid([20, 40], 12, 100, [29, 53], 5), [33, 53]);
+  assert.deepEqual(slid([20, 40], 12, 100, [37], 5), [32, 52]);
 });
 
 test('split pieces', () => {

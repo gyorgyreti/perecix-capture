@@ -69,6 +69,14 @@ export function moved(c: Cuts, which: Part, side: 0 | 1, t: number, all: number)
   return all - length(cuts) < LEAST ? { cuts: c.cuts, at: which[side] } : { cuts, at };
 }
 
+/** A part moved by `by`, as long as it was, inside the video. Either end stops at a place of `stops` that is nearer than `near`. */
+export function slid([a, b]: Part, by: number, all: number, stops: number[], near: number): Part {
+  let step = by, d = near;
+  for (const s of stops) for (const end of [a, b]) if (Math.abs(s - end - by) < d) [step, d] = [s - end, Math.abs(s - end - by)];
+  const at = Math.round(Math.max(0, Math.min(all - (b - a), a + step)));
+  return [at, at + b - a];
+}
+
 /** Between the two nearest splits, cuts or ends; nothing if none of the two is a split. */
 export function piece(c: Cuts, t: number, all: number): Part | null {
   const at = [...c.splits, ...c.cuts.flat(), 0, all], a = Math.max(...at.filter((x) => x <= t)), b = Math.min(...at.filter((x) => x > t));
