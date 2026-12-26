@@ -156,6 +156,15 @@ pub enum Trouble {
     Failed(&'static str),
 }
 
+/// Whether the pictures come from files, for a test.
+pub fn testing() -> bool {
+    sample::get().is_some()
+}
+
+/// What the system can record, for `capture-video`.
+#[cfg(target_os = "macos")]
+pub use mac::content;
+
 pub fn monitors() -> Vec<Monitor> {
     sample::get().map_or_else(system::monitors, |s| s.monitors())
 }

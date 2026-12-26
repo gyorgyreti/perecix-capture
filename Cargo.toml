@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/capture-core", "crates/capture-screen", "crates/perecix-tabs", "app/src-tauri"]
+members = ["crates/capture-core", "crates/capture-screen", "crates/capture-video", "crates/perecix-tabs", "app/src-tauri"]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.4.0"
 edition = "2021"
 license = "MIT"
 

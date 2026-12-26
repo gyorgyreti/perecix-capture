@@ -150,7 +150,7 @@ fn wait<T>(rx: &mpsc::Receiver<Sent<Option<T>>>) -> Result<T, Trouble> {
     }
 }
 
-fn content() -> Result<Retained<SCShareableContent>, Trouble> {
+pub fn content() -> Result<Retained<SCShareableContent>, Trouble> {
     let (tx, rx) = mpsc::channel();
     let done = RcBlock::new(move |c: *mut SCShareableContent, _: *mut NSError| {
         let _ = tx.send(Sent(unsafe { Retained::retain(c) }));

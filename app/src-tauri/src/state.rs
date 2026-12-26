@@ -10,14 +10,18 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::capture::Capture;
+use crate::film::Films;
 use crate::i18n::{t, Lang};
 use crate::settings::Settings;
+use crate::video::Video;
 
 pub struct App {
     pub data_dir: PathBuf,
     pub settings: Mutex<Settings>,
     library: Mutex<Arc<Library>>,
     pub capture: Capture,
+    pub video: Video,
+    pub films: Films,
     /// Which hotkey can't be reserved, because another program uses it.
     pub taken: Mutex<Vec<String>>,
     /// What the main window opens when it is ready.
@@ -50,6 +54,8 @@ pub struct Info {
     pub allowed: bool,
     /// Perecix Notes is on this computer.
     pub notes: bool,
+    /// Where the finished videos are saved.
+    pub films: String,
 }
 
 pub fn folder(app: &AppHandle, s: &Settings) -> PathBuf {
@@ -59,6 +65,17 @@ pub fn folder(app: &AppHandle, s: &Settings) -> PathBuf {
     app.path().picture_dir().or_else(|_| app.path().home_dir()).unwrap_or_default().join("Perecix Capture")
 }
 
+pub fn film_folder(app: &AppHandle, s: &Settings) -> PathBuf {
+    if !s.film.folder.is_empty() {
+        return PathBuf::from(&s.film.folder);
+    }
+    if std::env::var_os("PERECIX_CAPTURE_DATA").is_some() {
+        // A test leaves nothing in the user's own folder.
+        return folder(app, s).join("Videos");
+    }
+    app.path().video_dir().or_else(|_| app.path().home_dir()).unwrap_or_default().join("Perecix Capture")
+}
+
 impl App {
     pub fn new(app: &AppHandle, data_dir: PathBuf, settings: Settings) -> Self {
         Self {
@@ -66,6 +83,8 @@ impl App {
             data_dir,
             settings: Mutex::new(settings),
             capture: Capture::default(),
+            video: Video::default(),
+            films: Films::default(),
             taken: Mutex::default(),
             start: Mutex::new(View { name: "library", id: None }),
             before_tab: Mutex::default(),
@@ -119,6 +138,7 @@ pub fn info(app: &AppHandle) -> Info {
     let st = app.state::<App>();
     let settings = st.settings.lock().clone();
     let taken = st.taken.lock().clone();
+    let films = film_folder(app, &settings).to_string_lossy().into_owned();
     Info {
         version: app.package_info().version.to_string(),
         platform: std::env::consts::OS,
@@ -128,6 +148,7 @@ pub fn info(app: &AppHandle) -> Info {
         settings,
         allowed: capture_screen::allowed(),
         notes: capture_screen::notes_installed(),
+        films,
     }
 }
 

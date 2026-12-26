@@ -7,7 +7,7 @@ With --real as the first word it captures the machine's own screen and uses its 
 needs an .app that may see the screen (signed with the certificate that has the permission), and it keeps only pictures of its
 own window with four colours, not of the whole screen.
 """
-import json, os, pathlib, re, struct, subprocess, sys, tempfile, threading, time, zlib
+import json, os, pathlib, re, struct, subprocess, sys, tempfile, threading, time, zipfile, zlib
 
 REAL = "--real" in sys.argv
 EXE, SHOTS = [*(a for a in sys.argv[1:] if not a.startswith("--")), None, None][:2]
@@ -94,23 +94,29 @@ press = lambda key: f"document.body.dispatchEvent(new KeyboardEvent('keydown', {
 click = lambda text: f"(() => {{ const b = [...document.querySelectorAll('button')].find((b) => (b.textContent + (b.ariaLabel ?? '')).includes({json.dumps(text)})); b?.click(); return !!b; }})()"
 
 
+def sample(folder):
+    """Two sample windows on a small screen, and an empty library."""
+    (folder / "sample").mkdir()
+    (folder / "data").mkdir()
+    pictures = folder / "pictures"
+    settings = folder / "data" / "settings.json"
+    off = dict.fromkeys(["area", "window", "screen", "again", "bar", "clipboard", "video"], "")
+    settings.write_text(json.dumps({"language": "en", "theme": "light", "folder": str(pictures), "hotkeys": off}))
+    at = {"x": 60, "y": 60, "w": W * (1 if MAC else SCALE), "h": H * (1 if MAC else SCALE)}
+    (folder / "sample" / "screens.json").write_text(json.dumps({
+        "monitors": [{"id": 1, "rect": at, "scale": SCALE if MAC else 1, "zoom": SCALE, "main": True}],
+        "notes": True,
+        "windows": [{"id": 7, "rect": {"x": 160, "y": 140, "w": 400, "h": 300}, "app": "Sheets", "title": "Sample table"},
+                    {"id": 9, "rect": {"x": 700, "y": 100, "w": 200, "h": 200}, "app": "Perecix Notes", "title": "Perecix Notes"}],
+    }))
+    (folder / "sample" / "screen-1.png").write_bytes(png(W * SCALE, H * SCALE, pixel))
+    return pictures, settings
+
+
 def main():
     with tempfile.TemporaryDirectory() as d:
         folder = pathlib.Path(d)
-        (folder / "sample").mkdir()
-        (folder / "data").mkdir()
-        pictures = folder / "pictures"
-        settings = folder / "data" / "settings.json"
-        off = dict.fromkeys(["area", "window", "screen", "again", "bar", "clipboard"], "")
-        settings.write_text(json.dumps({"language": "en", "theme": "light", "folder": str(pictures), "hotkeys": off}))
-        at = {"x": 60, "y": 60, "w": W * (1 if MAC else SCALE), "h": H * (1 if MAC else SCALE)}
-        (folder / "sample" / "screens.json").write_text(json.dumps({
-            "monitors": [{"id": 1, "rect": at, "scale": SCALE if MAC else 1, "zoom": SCALE, "main": True}],
-            "notes": True,
-            "windows": [{"id": 7, "rect": {"x": 160, "y": 140, "w": 400, "h": 300}, "app": "Sheets", "title": "Sample table"},
-                        {"id": 9, "rect": {"x": 700, "y": 100, "w": 200, "h": 200}, "app": "Perecix Notes", "title": "Perecix Notes"}],
-        }))
-        (folder / "sample" / "screen-1.png").write_bytes(png(W * SCALE, H * SCALE, pixel))
+        pictures, settings = sample(folder)
         # A tab of another Perecix app: a file with its place, and a lock while it runs.
         (folder / "data" / "tabs").mkdir()
         neighbour = open(folder / "data" / "tabs" / "safe.lock", "wb+")
@@ -129,7 +135,7 @@ def main():
             print("ok:", name)
 
         try:
-            app.until("the overlay's page", lambda: app.js("overlay-0", "!!document.querySelector('.all')"))
+            app.until("the overlay's page", lambda: app.js("overlay-0", "!!document.querySelector('.all')"), 60)
             assert not app.visible("overlay-0") and not app.visible("main")
             check("started in the tray, only the tab is seen")
 
@@ -149,7 +155,7 @@ def main():
 
             x, y, w, h = where()
             app.ask(pointer=[x + w / 2, y + h / 2, False])
-            app.until("the panel", lambda: app.visible("tab-panel") and app.js("tab-panel", "document.querySelectorAll('.list button').length === 6"))
+            app.until("the panel", lambda: app.visible("tab-panel") and app.js("tab-panel", "document.querySelectorAll('.list button').length === 7"))
             px, py, pw, ph = app.until("its size", lambda: (lambda r: r if abs(r[3] / wish["short"] * 18 - 20 - app.js("tab-panel", "document.querySelector('section').offsetHeight")) < 2 else None)(where("tab-panel")))
             assert abs(px + pw - x) < 2 and py >= wish["area"][1] - 11 * w / 18, ((px, py, pw, ph), (x, y, w, h))
             app.shot("tab-panel", "tab-panel")
@@ -254,7 +260,7 @@ def main():
             app.until("the fourth picture", lambda: len(saved()) == 4)
             check("the previous area and the whole screen, without asking")
 
-            app.ask(start="area", delay=1)
+            app.ask(start="area", delay=3)
             app.until("the countdown", lambda: app.visible("countdown"))
             app.shot("countdown", "countdown")
             app.until("the overlay after it", lambda: app.visible("overlay-0"))
@@ -327,6 +333,193 @@ def main():
         print(f"{len(done)} checks passed")
 
 
+def film():
+    """A video from the hotkey until it is saved, on the sample screen with a sample sound."""
+    with tempfile.TemporaryDirectory() as d:
+        folder = pathlib.Path(d)
+        pictures, settings = sample(folder)
+        saved = lambda: sorted((pictures / "Library").rglob("*.pcapture"))
+        app = App(folder)
+        done = []
+
+        def check(name):
+            done.append(name)
+            print("ok:", name)
+
+        def there(window, text):
+            """The button is there, and is clicked."""
+            app.until(f"{text} in {window}", lambda: app.js(window, click(text)))
+
+        def words(window):
+            return app.js(window, "document.body.innerText") or ""
+
+        def at_least(seconds):
+            """The time in the bar. A slow computer may skip a second of it."""
+            m = re.search(r"(\d+):(\d\d)", words("rec-bar"))
+            return bool(m) and int(m[1]) * 60 + int(m[2]) >= seconds
+
+        def choose():
+            app.ask(start="video")
+            app.until("the overlay", lambda: app.visible("overlay-0"))
+            app.js("overlay-0", drag((120, 100), (440, 340)))
+
+        try:
+            app.until("the overlay's page", lambda: app.js("overlay-0", "!!document.querySelector('.all')"), 60)
+            app.ask(microphone=False)
+            choose()
+            app.shot("overlay-0", "video-area")
+            there("overlay-0", "Next")
+            app.until("the bar and the frame", lambda: app.visible("rec-bar") and app.visible("rec-frame") and not app.visible("overlay-0"))
+            app.until("no microphone", lambda: app.js("rec-bar", "document.querySelector('.wish').disabled"))
+            app.shot("rec-bar", "video-setup"), app.shot("rec-frame", "video-frame")
+            app.js("rec-bar", press("Escape"))
+            app.until("the bar is gone", lambda: "rec-bar" not in app.ask(windows=True))
+            check("a video can be given up before it starts; without a microphone it says so")
+
+            app.ask(microphone=True)
+            choose()
+            app.js("overlay-0", press("Enter"))
+            app.until("the bar", lambda: app.visible("rec-bar"))
+            there("rec-bar", "Microphone")
+            app.until("the microphone is on", lambda: json.loads(settings.read_text())["video"]["microphone"])
+            there("rec-bar", "Start recording")
+            app.until("the countdown", lambda: app.visible("countdown"))
+            app.js("countdown", "document.querySelector('button').click(), 1")
+            app.until("the countdown is gone", lambda: not app.visible("countdown") and "Start recording" in words("rec-bar"))
+            there("rec-bar", "3 s countdown")
+            app.until("no countdown", lambda: not json.loads(settings.read_text())["video"]["count"])
+            there("rec-bar", "Start recording")
+            app.until("it is being recorded", lambda: at_least(2))
+            assert app.js("rec-bar", "Math.max(...[...document.querySelectorAll('.level i')].map((i) => i.offsetHeight))") > 6, "the microphone is not seen"
+            app.shot("rec-bar", "video-live"), app.shot("rec-frame", "video-frame-live")
+            x, y = (60 + 200, 60 + 200) if MAC else (60 + 200 * SCALE, 60 + 200 * SCALE)
+            app.ask(press=[x, y])
+            time.sleep(.4)
+            app.ask(press=[])
+            there("rec-bar", "Pause")
+            app.until("it is paused", lambda: "paused" in words("rec-bar"))
+            before = words("rec-bar")
+            time.sleep(1.2)
+            assert words("rec-bar") == before
+            there("rec-bar", "Continue")
+            app.until("it goes on", lambda: at_least(4))
+            check("recorded with a microphone, paused, continued; the countdown can be stopped")
+
+            app.ask(start="video")
+            app.until("the preview", lambda: app.visible("preview") and "The video is ready" in words("preview"))
+            assert "rec-bar" not in app.ask(windows=True) and len(saved()) == 1
+            film = saved()[0].with_suffix(".mp4")
+            assert film.stat().st_size > 10_000 and b"ftyp" in film.read_bytes()[:16]
+            app.until("its picture", lambda: app.js("preview", "document.querySelector('img')?.naturalWidth > 0"))
+            app.shot("preview", "video-preview")
+            check("the same hotkey ends it, and the preview comes")
+
+            there("preview", "Save")
+            videos = pictures / "Videos"
+            whole = app.until("the saved video", lambda: list(videos.glob("*.mp4")))[0]
+            assert whole.read_bytes() == film.read_bytes()
+            there("preview", "Cut")
+            app.until("the cutter", lambda: app.visible("main") and app.js("main", "document.querySelector('video')?.readyState >= 2"))
+            size = app.js("main", "[document.querySelector('video').videoWidth, document.querySelector('video').videoHeight]")
+            assert size == [320 * SCALE, 240 * SCALE], size
+            app.until("the frames", lambda: app.js("main", "[...document.querySelectorAll('.frames img')].filter((i) => i.naturalWidth > 0).length > 5"))
+            app.shot("main", "cutter")
+            check("saved as it is, and it plays in the cutter")
+
+            stroke = """(() => {
+              const l = document.querySelector('.line'), r = l.getBoundingClientRect(), at = (type, x) => l.dispatchEvent(new PointerEvent(type, { clientX: r.left + r.width * x, clientY: r.top + 70, button: 0, pointerId: 1, bubbles: true }));
+              l.setPointerCapture = () => {};
+              at('pointerdown', %s); at('pointermove', %s); at('pointerup', %s);
+              return true;
+            })()"""
+            pull = lambda a, b: app.js("main", stroke % (a, b, b))
+            doc = lambda: json.loads(zipfile.ZipFile(saved()[0]).read("doc.json"))
+            def cuts(n):
+                return app.until(f"{n} cuts are saved", lambda: (lambda c: c if len(c) == n else None)(doc()["cuts"]) if n else doc()["cuts"] == [])
+            pull(.3, .6)
+            app.until("the selection", lambda: "Selected" in words("main"))
+            app.shot("main", "cutter-selected")
+            app.js("main", press("Delete"))
+            one = cuts(1)[0]
+            app.shot("main", "cutter-cut")
+            pull(0, .1)
+            two = cuts(2)
+            assert two[0][0] == 0 and two[1] == one, two
+            app.js("main", press("z").replace("bubbles", ("metaKey" if MAC else "ctrlKey") + ": true, bubbles"))
+            assert cuts(1) == [one]
+            check("a part is taken out, the beginning is cut off, and that is undone")
+
+            key = lambda k: app.js("main", press(k))
+            shift = lambda k: app.js("main", press(k).replace("bubbles", "shiftKey: true, bubbles"))
+            key("Escape"), key("Home"), shift("ArrowRight"), key("s"), key("ArrowRight"), key("ArrowRight")
+            app.until("it is split", lambda: doc()["splits"] == [30] and app.js("main", "document.querySelectorAll('.split').length") == 1)
+            tap = lambda x: app.js("main", stroke % (x, x, x))
+            tap(.02)
+            app.until("the first piece is selected", lambda: "Selected: 1 s" in words("main"))
+            key("+"), key("+")
+            app.until("it is larger", lambda: app.js("main", "!!document.querySelector('.map .part')"))
+            app.shot("main", "cutter-zoomed")
+            key("0"), key("Escape"), tap((one[0] + one[1]) / 2 / app.js("main", "document.querySelector('video').duration * 30"))
+            app.until("the cut is picked", lambda: "Taken out: " in words("main"))
+            app.shot("main", "cutter-picked")
+            key("Delete")
+            cuts(0)
+            app.js("main", press("z").replace("bubbles", ("metaKey" if MAC else "ctrlKey") + ": true, bubbles"))
+            assert cuts(1) == [one]
+            check("split, a piece selected, larger; a cut is put back")
+
+            app.js("main", "document.querySelector('.play').click(), 1")
+            end = app.until("it is played to its end", lambda: (lambda t: t if app.js("main", "document.querySelector('video').paused") else None)(app.js("main", "document.querySelector('video').currentTime")), 20)
+            assert end > one[1] / 30, end
+            app.js("main", press("Home")), app.js("main", press("k"))
+            app.until("the frame", lambda: "Frame saved" in words("main") and len(saved()) == 2)
+            app.shot("main", "cutter-frame")
+            check("it plays over the cut to the end, and a frame becomes a picture")
+
+            app.js("main", click("Save"))
+            app.until("the panel", lambda: app.js("main", "!!document.querySelector('section .go')"))
+            app.shot("main", "cutter-save")
+            app.js("main", "document.querySelector('section .go').click(), 1")
+            app.until("the cut video", lambda: len(list(videos.glob("*.mp4"))) == 2 and "Another folder" not in words("main") and "Folder" in words("main"), 60)
+            app.shot("main", "cutter-saved")
+            there("main", "Done")
+            app.js("main", click("Save")), there("main", "GIF")
+            app.until("GIF is chosen", lambda: json.loads(settings.read_text())["film"]["gif"])
+            app.js("main", "document.querySelector('section .go').click(), 1")
+            gif = app.until("the GIF", lambda: list(videos.glob("*.gif")), 60)[0]
+            assert gif.read_bytes()[:6] == b"GIF89a" and not list(videos.glob(".*")), (gif, gif.read_bytes()[:12], list(videos.iterdir()))
+            if SHOTS:
+                (pathlib.Path(SHOTS) / "video.gif").write_bytes(gif.read_bytes())
+                for i, f in enumerate(sorted(videos.glob("*.mp4"))):
+                    (pathlib.Path(SHOTS) / f"video-{i}.mp4").write_bytes(f.read_bytes())
+            check("saved as MP4 and as GIF")
+
+            app.js("main", click("Library"))
+            app.until("the library", lambda: app.js("main", "[...document.querySelectorAll('article img')].filter((i) => i.naturalWidth > 0).length === 2"))
+            app.js("main", click("Videos"))
+            app.until("only the video", lambda: app.js("main", "document.querySelectorAll('article').length === 1 && !!document.querySelector('.length')"))
+            app.shot("main", "library-videos")
+            check("the library shows the video with its length")
+
+            app.ask(start="video")
+            app.until("the overlay", lambda: app.visible("overlay-0"))
+            app.js("overlay-0", click("Full screen"))
+            there("rec-bar", "Start recording")
+            app.until("it is being recorded", lambda: at_least(3))
+            there("rec-bar", "Discard"), there("rec-bar", "Discard")
+            app.until("it is gone", lambda: "rec-bar" not in app.ask(windows=True) and not list((folder / "data" / "recording").iterdir()))
+            assert len(saved()) == 2
+            check("the whole screen, thrown away")
+        finally:
+            app.p.stdin.close()
+            try:
+                app.p.wait(10)
+            except subprocess.TimeoutExpired:
+                app.p.kill()
+        assert app.p.returncode == 0, app.p.returncode
+        print(f"{len(done)} checks of videos passed")
+
+
 # A window with four colours, in a program of its own.
 COLORS = [(200, 30, 40), (30, 160, 60), (40, 60, 210), (240, 200, 20)]
 WINDOW = f"""
@@ -334,6 +527,7 @@ import tkinter as tk
 w = tk.Tk(); w.title("Four colours"); w.geometry("400x300+200+150"); w.attributes("-topmost", True); w.resizable(False, False)
 for i, c in enumerate({COLORS}): tk.Frame(w, bg="#%02x%02x%02x" % c).place(relx=i % 2 / 2, rely=i // 2 / 2, relwidth=.5, relheight=.5)
 w.update()
+scale = 1
 if {MAC}:
     # On every desktop, also over a full screen program.
     import ctypes, ctypes.util
@@ -344,22 +538,24 @@ if {MAC}:
     all = call(program, b"windows")
     for i in range(call(all, b"count", give=ctypes.c_ulong)):
         n = call(all, b"objectAtIndex:", i); call(n, b"setCollectionBehavior:", 257); call(n, b"orderFrontRegardless")
+    scale = int(call(call(o.objc_getClass(b"NSScreen"), b"mainScreen"), b"backingScaleFactor", give=ctypes.c_double))
     w.update()
-print(w.winfo_rootx(), w.winfo_rooty(), w.winfo_screenwidth(), w.winfo_screenheight(), flush=True); w.mainloop()
+print(w.winfo_rootx(), w.winfo_rooty(), w.winfo_screenwidth(), w.winfo_screenheight(), scale, flush=True); w.mainloop()
 """
 
 
 def real():
     """The real screen, with a real window on it, and the real clipboard."""
+    global SCALE
     import tkinter
     with tempfile.TemporaryDirectory() as d:
         folder = pathlib.Path(d)
         (folder / "data").mkdir()
         pictures = folder / "pictures"
-        off = dict.fromkeys(["area", "window", "screen", "again", "bar", "clipboard"], "")
+        off = dict.fromkeys(["area", "window", "screen", "again", "bar", "clipboard", "video"], "")
         (folder / "data" / "settings.json").write_text(json.dumps({"language": "en", "folder": str(pictures), "hotkeys": off, "also_copy": True}))
         other = subprocess.Popen([sys.executable, "-c", WINDOW], stdout=subprocess.PIPE, text=True)
-        x, y, w, h = map(int, other.stdout.readline().split())
+        x, y, w, h, SCALE = map(int, other.stdout.readline().split())
         time.sleep(1)
         app = App(folder)
         reader = tkinter.Tk()
@@ -386,15 +582,24 @@ def real():
                 got = p.get(left + (100 + i % 2 * 200) * SCALE, top + (75 + i // 2 * 150) * SCALE)
                 assert max(abs(a - b) for a, b in zip(got, c)) < 12, f"{what}: {got} instead of {c}"
 
+        def overlay():
+            """The overlay of the main screen, where the window is: with several screens it can have any number."""
+            seen = [(k, v["at"]) for k, v in app.ask(windows=True).items() if k.startswith("overlay-") and v["visible"]]
+            return next((k for k, at in seen if len(seen) == 1 or at[:2] == [0, 0]), None)
+
         done = []
         def check(name):
             done.append(name)
             print("ok:", name)
 
         try:
-            app.until("the overlay's page", lambda: app.js("overlay-0", "!!document.querySelector('.all')"))
+            app.until("the overlay's page", lambda: app.js("overlay-0", "!!document.querySelector('.all')"), 60)
             if not MAC:
                 app.ask(start="screen")
+                # With several screens one has to be chosen: the main one, where the window is.
+                mine = app.until("the picture or the choice", lambda: app.visible("preview") or overlay())
+                if mine is not True:
+                    app.js(mine, drag((w // 2, h // 2), (w // 2, h // 2)))
                 p = saved("screen")
                 assert (p.width(), p.height()) == (w, h), (p.width(), p.height(), w, h)
                 four(p, x, y, "the screen")
@@ -402,11 +607,11 @@ def real():
 
             taken = library()
             app.ask(start="window")
-            app.until("the overlay", lambda: app.visible("overlay-0"))
+            mine = app.until("the overlay", overlay)
             over = drag((x + 50, y + 50), (x + 50, y + 50))
-            app.js("overlay-0", over.split("at('pointerdown'")[0] + "return true; })()")
-            app.until("our own window under the pointer", lambda: app.js("overlay-0", "document.body.innerText.includes('Four colours')"), 3)
-            app.js("overlay-0", over)
+            app.js(mine, over.split("at('pointerdown'")[0] + "return true; })()")
+            app.until("our own window under the pointer", lambda: app.js(mine, "document.body.innerText.includes('Four colours')"), 3)
+            app.js(mine, over)
             app.until("the second picture", lambda: library() == taken + 1)
             p = saved("window")
             side = p.width() - 400 * SCALE
@@ -415,9 +620,9 @@ def real():
             check("one window, by itself")
 
             app.ask(start="area")
-            app.until("the overlay", lambda: app.visible("overlay-0"))
-            app.js("overlay-0", drag((x, y), (x + 400, y + 300)))
-            app.js("overlay-0", press("Enter"))
+            mine = app.until("the overlay", overlay)
+            app.js(mine, drag((x, y), (x + 400, y + 300)))
+            app.js(mine, press("Enter"))
             app.until("the third picture", lambda: library() == taken + 2)
             p = saved("area")
             assert (p.width(), p.height()) == (400 * SCALE, 300 * SCALE), (p.width(), p.height())
@@ -429,6 +634,41 @@ def real():
             app.until("the editor", lambda: app.visible("main") and app.js("main", "document.querySelector('main canvas')?.width > 0"))
             app.until("its size", lambda: app.js("main", f"document.body.innerText.includes('{400 * SCALE} × {300 * SCALE}')"))
             check("it was on the clipboard too, and opens from there in the editor")
+
+            # A video of the same place, with the app's own bar right over it: the bar must not be in it.
+            videos = lambda: list((pictures / "Library").rglob("*.mp4"))
+            app.ask(start="video")
+            mine = app.until("the overlay", overlay)
+            app.js(mine, drag((x, y), (x + 400, y + 300)))
+            app.js(mine, press("Enter"))
+            app.until("the bar", lambda: app.visible("rec-bar") and app.js("rec-bar", click("3 s countdown")))
+            app.until("no countdown", lambda: not json.loads((folder / "data" / "settings.json").read_text())["video"]["count"])
+            app.js("rec-bar", click("Start recording"))
+            app.until("it is being recorded", lambda: "recording" in (app.js("rec-bar", "document.body.innerText") or ""), 30)
+            assert app.ask(move="rec-bar", to=[x - 60, y + 180]) is True
+            time.sleep(3)
+            place = app.ask(windows=True)["rec-bar"]
+            # Over the lower right colour, which is looked at in the video.
+            unit = SCALE if MAC else 1
+            left, top, wide, high = place["at"]
+            assert place["visible"] and left < (x + 300) * unit < left + wide and top < (y + 225) * unit < top + high, place
+            app.ask(start="video")
+            app.until("the video's preview", lambda: videos() and app.visible("preview") and app.js("preview", click("Cut")), 30)
+            app.until("the cutter", lambda: app.js("main", "document.querySelector('video')?.readyState >= 2"), 30)
+            before = library()
+            app.js("main", press("End")), app.js("main", press("k"))
+            app.until("the frame", lambda: library() == before + 1)
+            time.sleep(.3)
+            newest = max((pictures / "Library").rglob("*.pcapture"), key=lambda f: f.stat().st_mtime)
+            with zipfile.ZipFile(newest) as z:
+                data = z.read(next(n for n in z.namelist() if "base" in n))
+            if SHOTS:
+                (pathlib.Path(SHOTS) / "real-video.mp4").write_bytes(videos()[0].read_bytes())
+                (pathlib.Path(SHOTS) / "real-frame.png").write_bytes(data)
+            p = tkinter.PhotoImage(master=reader, data=data)
+            assert (p.width(), p.height()) == (400 * SCALE, 300 * SCALE), (p.width(), p.height())
+            four(p, 0, 0, "the video")
+            check("a video of an area, without the app's own bar over it")
         finally:
             other.kill()
             app.p.stdin.close()
@@ -439,4 +679,10 @@ def real():
         print(f"{len(done)} checks passed")
 
 
-(real if REAL else main)()
+if REAL:
+    real()
+else:
+    # With --video only the videos.
+    if "--video" not in sys.argv:
+        main()
+    film()

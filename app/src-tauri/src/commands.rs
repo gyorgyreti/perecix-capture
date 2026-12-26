@@ -16,8 +16,9 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::capture::{self, Begin, Choice};
 use crate::state::{self, App, Info, View};
+use crate::film::{self, Order, Saved};
 use crate::updater::{self, UpdateInfo};
-use crate::{autostart, files, hotkeys, windows};
+use crate::{autostart, files, hotkeys, video, windows};
 
 type Said<T> = Result<T, String>;
 
@@ -179,6 +180,111 @@ pub fn capture_cancel(app: AppHandle) {
     capture::stop(&app);
 }
 
+// ---- Recording a video
+
+#[tauri::command]
+pub async fn video_view(app: AppHandle) -> video::View {
+    video::view(&app)
+}
+
+#[tauri::command]
+pub fn video_level(app: AppHandle) -> video::Level {
+    video::level(&app)
+}
+
+#[tauri::command]
+pub fn video_fit(app: AppHandle, w: f64, h: f64) {
+    video::fit(&app, w, h);
+}
+
+/// Turns the microphone on: the Mac asks the user about it at the first time.
+#[tauri::command]
+pub async fn video_microphone(app: AppHandle) -> Said<bool> {
+    let ok = tauri::async_runtime::spawn_blocking(capture_video::ask_microphone).await.map_err(text)?;
+    if ok {
+        state::change(&app, |s| s.video.microphone = true)?;
+    } else if cfg!(target_os = "macos") && capture_video::microphone() == capture_video::Microphone::Denied {
+        app.opener().open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone", None::<&str>).map_err(text)?;
+    }
+    Ok(ok)
+}
+
+#[tauri::command]
+pub fn video_begin(app: AppHandle) {
+    video::begin(&app);
+}
+
+#[tauri::command]
+pub fn video_pause(app: AppHandle, on: bool) {
+    video::pause(&app, on);
+}
+
+#[tauri::command]
+pub fn video_finish(app: AppHandle) {
+    video::finish(&app);
+}
+
+#[tauri::command]
+pub fn video_discard(app: AppHandle) {
+    video::discard(&app);
+}
+
+#[tauri::command]
+pub fn video_cancel(app: AppHandle) {
+    video::cancel(&app);
+}
+
+// ---- Cutting and saving it
+
+#[tauri::command]
+pub async fn film_store(app: AppHandle, id: String, doc: Value) -> Said<Item> {
+    app.state::<App>().library().store_doc(&id, &doc).map_err(text)
+}
+
+#[tauri::command]
+pub async fn film_save(app: AppHandle, order: Order) -> Said<Saved> {
+    tauri::async_runtime::spawn_blocking(move || film::save(&app, &order)).await.map_err(text)?
+}
+
+#[tauri::command]
+pub fn film_stop(app: AppHandle, id: String) {
+    film::stop(&app, &id);
+}
+
+#[tauri::command]
+pub async fn film_show(app: AppHandle, id: String) -> Said<()> {
+    app.opener().reveal_item_in_dir(film::saved(&app, &id)?).map_err(text)
+}
+
+/// `saved`: what was saved last, otherwise the recording itself.
+#[tauri::command]
+pub async fn film_copy(app: AppHandle, id: String, saved: bool) -> Said<()> {
+    if saved { files::copy_file(&film::saved(&app, &id)?) } else { film::copy(&app, &id) }
+}
+
+/// The whole recording, in the computer's own player.
+#[tauri::command]
+pub async fn film_open(app: AppHandle, id: String) -> Said<()> {
+    let film = app.state::<App>().library().film(&id).map_err(|_| app.state::<App>().tr("e_gone"))?;
+    app.opener().open_path(film.to_string_lossy(), None::<&str>).map_err(text)
+}
+
+#[tauri::command]
+pub async fn film_picture(app: AppHandle, id: String, n: u64) -> Said<Item> {
+    tauri::async_runtime::spawn_blocking(move || film::picture(&app, &id, n)).await.map_err(text)?
+}
+
+#[tauri::command]
+pub async fn film_folder(app: AppHandle, window: WebviewWindow) -> Said<Info> {
+    let mut now = state::film_folder(&app, &app.state::<App>().settings.lock().clone());
+    while !now.is_dir() && now.pop() {}
+    let picked = app.dialog().file().set_parent(&window).set_directory(now).blocking_pick_folder();
+    if let Some(p) = picked.and_then(|p| p.into_path().ok()) {
+        state::change(&app, |s| s.film.folder = p.to_string_lossy().into_owned())?;
+    }
+    Ok(state::info(&app))
+}
+
 // ---- The windows
 
 #[tauri::command]
@@ -219,6 +325,11 @@ pub fn preview_close(app: AppHandle) {
 #[tauri::command]
 pub async fn items(app: AppHandle) -> Vec<Item> {
     app.state::<App>().library().list()
+}
+
+#[tauri::command]
+pub async fn item_get(app: AppHandle, id: String) -> Said<Item> {
+    app.state::<App>().library().get(&id).map_err(|_| app.state::<App>().tr("e_gone"))
 }
 
 #[tauri::command]
@@ -272,8 +383,8 @@ pub async fn item_rename(app: AppHandle, id: String, name: String) -> Said<Item>
 
 #[tauri::command]
 pub async fn item_trash(app: AppHandle, id: String) -> Said<()> {
-    let path = app.state::<App>().library().path(&id).map_err(text)?;
-    trash::delete(path).map_err(text)?;
+    let files = app.state::<App>().library().files(&id).map_err(text)?;
+    trash::delete_all(files).map_err(text)?;
     state::library_changed(&app);
     Ok(())
 }
@@ -361,7 +472,7 @@ pub async fn drag_prepare(app: AppHandle, request: Request<'_>) -> Said<()> {
 /// Drags the prepared file; the interface calls it while the button is down.
 #[tauri::command]
 pub async fn drag_out(app: AppHandle, window: WebviewWindow, id: String) -> Said<()> {
-    let path = drag_file(&app, &id)?;
+    let path = app.state::<App>().library().files(&id).map_err(text)?.into_iter().nth(1).map_or_else(|| drag_file(&app, &id), Ok)?;
     let icon = app.state::<App>().library().thumb(&id).ok().and_then(|t| Picture::from_png(&t)).map(|p| p.small(160).png()).unwrap_or_default();
     let (tx, rx) = tokio::sync::oneshot::channel();
     let w = window.clone();

@@ -1,6 +1,9 @@
 //! For tests only (feature `drive`): commands on the standard input, one JSON in each line, answers on the output.
 //! `{"window": "main", "js": "..."}`, `{"windows": true}`, `{"window": "main", "shot": "/path.tiff"}`, `{"start": "area"}`,
 //! `{"pointer": [x, y, button is down]}` for the tab at the edge.
+//! `{"move": "rec-bar", "to": [x, y]}`.
+//! For videos: `{"microphone": false}` as if there were none, `{"press": [x, y]}` (and `[]`) the mouse on the sample screen.
+//! The rest of it goes with the buttons of the windows `rec-bar`, `preview` and `main`.
 
 use std::io::BufRead;
 
@@ -34,6 +37,19 @@ fn one(app: &AppHandle, v: &Value) -> Value {
         let at = |i: usize| p.get(i).and_then(Value::as_f64).unwrap_or(0.0);
         *perecix_tabs::window::POINTER.lock() = Some((at(0), at(1), p.get(2) == Some(&Value::Bool(true))));
         return Value::Null;
+    }
+    if let Some(on) = v["microphone"].as_bool() {
+        capture_video::NO_MICROPHONE.store(!on, std::sync::atomic::Ordering::Relaxed);
+        return Value::Null;
+    }
+    if let Some(p) = v["press"].as_array() {
+        *capture_video::PRESSED.lock() = p.first().and_then(Value::as_f64).zip(p.get(1).and_then(Value::as_f64));
+        return Value::Null;
+    }
+    if let (Some(w), Some(x), Some(y)) = (v["move"].as_str().and_then(|l| app.get_webview_window(l)), v["to"][0].as_f64(), v["to"][1].as_f64()) {
+        // In points on a Mac, in pixels on Windows, as everything here.
+        let to: tauri::Position = if cfg!(target_os = "macos") { tauri::LogicalPosition::new(x, y).into() } else { tauri::PhysicalPosition::new(x, y).into() };
+        return json!(w.set_position(to).is_ok());
     }
     if let Some(kind) = v["start"].as_str() {
         crate::capture::run(app, kind, v["delay"].as_u64().unwrap_or(0) as u32);

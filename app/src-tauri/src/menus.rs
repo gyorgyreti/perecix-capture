@@ -39,7 +39,10 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     for k in ["area", "window", "screen", "again", "bar"] {
         m = m.text(k, with_key(k));
     }
+    let on = crate::video::on(app);
     m.item(&later.build()?)
+        .separator()
+        .text("video", if on { tr("video_stop") } else { with_key("video") })
         .separator()
         .text("clipboard", with_key("clipboard"))
         .text("library", tr("library"))

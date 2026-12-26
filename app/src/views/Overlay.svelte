@@ -87,15 +87,17 @@
 
   function finish(action: Choice['action']) {
     if (!b || busy) return;
+    if (b.video) action = 'record';
     if (kind === 'area' && !sel || kind === 'window' && !over) return;
     busy = true;
     void api.choose({ index, kind, action, ...(kind === 'area' && { rect: sel! }), ...(kind === 'window' && { window: over!.id }) });
   }
   function again() {
     if (!b || busy) return;
-    if (!b.last) return void api.capture('again');
+    if (!b.last && !b.video) return void api.capture('again');
+    if (!b.last) return;
     busy = true;
-    void api.choose({ index, kind: 'area', rect: b.last, action: 'done' });
+    void api.choose({ index, kind: 'area', rect: b.last, action: b.video ? 'record' : 'done' });
   }
 
   // ---- Pointer
@@ -228,20 +230,28 @@
       {#if kind === 'area' && sel && !dragging}
         <div class="card buttons" style={buttons}>
           <button type="button" class="icon-btn big" aria-label={t('cancel')} title={t('cancel')} onclick={() => api.cancel()}><Icon name="x" /></button>
-          <button type="button" class="btn" onclick={() => finish('copy')}><Icon name="copy" />{t('copy')}</button>
-          <button type="button" class="btn" onclick={() => finish('edit')}><Icon name="edit" />{t('edit')}</button>
-          <button type="button" class="btn primary" onclick={() => finish('done')}><Icon name="check" />{t('done')}</button>
+          {#if b.video}
+            <button type="button" class="btn primary" onclick={() => finish('record')}><Icon name="next" />{t('next')}</button>
+          {:else}
+            <button type="button" class="btn" onclick={() => finish('copy')}><Icon name="copy" />{t('copy')}</button>
+            <button type="button" class="btn" onclick={() => finish('edit')}><Icon name="edit" />{t('edit')}</button>
+            <button type="button" class="btn primary" onclick={() => finish('done')}><Icon name="check" />{t('done')}</button>
+          {/if}
         </div>
       {/if}
       {#if b.bar && !dragging}
-        <div class="card bar" role="toolbar" aria-label={t('whatToCapture')}>
+        <div class="card bar" role="toolbar" aria-label={t(b.video ? 'recordVideo' : 'whatToCapture')}>
+          {#if b.video}<span class="what"><i></i>{t('video')}</span><hr />{/if}
           {#each kinds as [id, icon] (id)}
             <button type="button" aria-pressed={kind === id} onclick={() => pick(id)}><Icon name={icon} size={18} />{t(id)}</button>
           {/each}
-          <button type="button" disabled={!b.again} title={b.again ? '' : t('noAgain')} onclick={again}><Icon name="again" size={18} />{t('again')}</button>
+          <button type="button" disabled={b.video ? !b.last : !b.again} title={(b.video ? b.last : b.again) ? '' : t('noAgain')} onclick={again}><Icon name="again" size={18} />{t('again')}</button>
           <hr />
-          <button type="button" onclick={() => api.capture('bar', b!.delay)}><Icon name="clock" size={18} />{t('inSeconds', { n: b.delay })}</button>
-          <hr />
+          {#if !b.video}
+            <button type="button" onclick={() => api.capture('bar', b!.delay)}><Icon name="clock" size={18} />{t('inSeconds', { n: b.delay })}</button>
+            <button type="button" onclick={() => api.capture('video')}><Icon name="video" size={18} />{t('video')}</button>
+            <hr />
+          {/if}
           <button type="button" aria-label={t('cancel')} title="{t('cancel')} (Esc)" onclick={() => api.cancel()}><Icon name="x" size={18} /></button>
         </div>
       {:else if !sel && !dragging}
@@ -281,7 +291,20 @@
     outline-offset: -3px;
     outline-width: 3px;
   }
-  i {
+  .what {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 8px 0 12px;
+    font-weight: 600;
+  }
+  .what i {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #d43d2a;
+  }
+  .hole i {
     position: absolute;
     width: 11px;
     height: 11px;

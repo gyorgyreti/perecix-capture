@@ -12,6 +12,8 @@ pub const OVERLAY: &str = "overlay-";
 /// The card with the room its shadow needs.
 const PREVIEW: (f64, f64) = (360.0, 384.0);
 const COUNTDOWN: f64 = 170.0;
+/// The bar of a recording, with the room its shadow needs.
+const RECORDING: (f64, f64) = (900.0, 88.0);
 
 fn builder<'a>(app: &'a AppHandle, label: &str) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into())).title("Perecix Capture")
@@ -32,7 +34,7 @@ fn place(w: &WebviewWindow, r: &Rect) {
 }
 
 /// Points of the interface in the system's units on that screen.
-fn unit(m: &Monitor) -> f64 {
+pub fn unit(m: &Monitor) -> f64 {
     if cfg!(target_os = "macos") {
         1.0
     } else {
@@ -157,9 +159,62 @@ fn small(app: &AppHandle, label: &str, r: &Rect) -> Option<WebviewWindow> {
 }
 
 pub fn show_countdown(app: &AppHandle, m: &Monitor) {
+    show_countdown_in(app, m, &m.rect);
+}
+
+/// In the middle of a part of the screen.
+pub fn show_countdown_in(app: &AppHandle, m: &Monitor, r: &Rect) {
     close(app, "countdown");
-    let (s, r) = (COUNTDOWN * unit(m), m.rect);
+    let s = COUNTDOWN * unit(m);
     small(app, "countdown", &Rect { x: r.x + (r.w - s) / 2.0, y: r.y + (r.h - s) / 2.0, w: s, h: s });
+}
+
+/// The part of the screen without the Dock or the taskbar.
+fn work_area(app: &AppHandle, m: &Monitor) -> Rect {
+    app.available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|t| {
+            let (a, k) = (t.work_area(), if cfg!(target_os = "macos") { t.scale_factor() } else { 1.0 });
+            Rect { x: f64::from(a.position.x) / k, y: f64::from(a.position.y) / k, w: f64::from(a.size.width) / k, h: f64::from(a.size.height) / k }
+        })
+        .find(|a| m.rect.has(a.x + a.w / 2.0, a.y + a.h / 2.0))
+        .unwrap_or(m.rect)
+}
+
+/// The frame around what is recorded, and the bar with the buttons. Neither is in the recording.
+pub fn show_recording(app: &AppHandle, m: &Monitor, place: &Rect) {
+    if let Some(w) = small(app, "rec-frame", &m.rect) {
+        // Everything under it works as if it were not there.
+        let _ = w.set_ignore_cursor_events(true);
+        // The bar comes after it, so that it is above it.
+        for _ in 0..60 {
+            if w.is_visible().unwrap_or(true) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+    }
+    let (u, work) = (unit(m), work_area(app, m));
+    let (w, h) = (RECORDING.0 * u, RECORDING.1 * u);
+    let x = (place.x + (place.w - w) / 2.0).min(work.x + work.w - w).max(work.x);
+    // Under it if there is room, otherwise over its lower edge.
+    let under = place.y + place.h;
+    let y = if under + h <= work.y + work.h { under } else { (under - h).min(work.y + work.h - h) }.max(work.y);
+    small(app, "rec-bar", &Rect { x, y, w, h });
+}
+
+/// The bar is as large as its page needs, so that it covers nothing else. The middle of its lower edge stays, also if the
+/// user has moved it.
+pub fn fit_recording(app: &AppHandle, m: &Monitor, w: f64, h: f64) {
+    let Some(bar) = app.get_webview_window("rec-bar") else { return };
+    let (Ok(p), Ok(s)) = (bar.outer_position(), bar.outer_size()) else { return };
+    let k = if cfg!(target_os = "macos") { bar.scale_factor().unwrap_or(1.0) } else { 1.0 };
+    let (u, work) = (unit(m), work_area(app, m));
+    let (w, h) = (w * u, h * u);
+    let (middle, low) = ((f64::from(p.x) + f64::from(s.width) / 2.0) / k, f64::from(p.y + s.height as i32) / k);
+    let x = (middle - w / 2.0).min(work.x + work.w - w).max(work.x);
+    place(&bar, &Rect { x, y: (low - h).max(work.y), w, h });
 }
 
 pub fn show_preview(app: &AppHandle, m: &Monitor, id: &str) {
@@ -169,18 +224,7 @@ pub fn show_preview(app: &AppHandle, m: &Monitor, id: &str) {
         return;
     }
     let u = unit(m);
-    let (w, h) = (PREVIEW.0 * u, PREVIEW.1 * u);
-    // Not over the Dock or the taskbar.
-    let work = app
-        .available_monitors()
-        .unwrap_or_default()
-        .iter()
-        .map(|t| {
-            let (a, k) = (t.work_area(), if cfg!(target_os = "macos") { t.scale_factor() } else { 1.0 });
-            Rect { x: f64::from(a.position.x) / k, y: f64::from(a.position.y) / k, w: f64::from(a.size.width) / k, h: f64::from(a.size.height) / k }
-        })
-        .find(|a| m.rect.has(a.x + a.w / 2.0, a.y + a.h / 2.0))
-        .unwrap_or(m.rect);
+    let (w, h, work) = (PREVIEW.0 * u, PREVIEW.1 * u, work_area(app, m));
     small(app, "preview", &Rect { x: work.x + work.w - w, y: work.y + work.h - h, w, h });
 }
 

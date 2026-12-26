@@ -11,13 +11,14 @@ use serde_json::Value;
 
 /// What can be started with a hotkey, with the default combination. Ctrl+Alt is avoided: on a Hungarian keyboard AltGr is
 /// the same, and it types punctuation; Cmd+Shift+3, 4 and 5 are the Mac's own.
-pub const ACTIONS: [(&str, &str); 6] = [
+pub const ACTIONS: [(&str, &str); 7] = [
     ("area", "ctrl+shift+1"),
     ("window", "ctrl+shift+2"),
     ("screen", "ctrl+shift+3"),
     ("again", "ctrl+shift+4"),
     ("bar", "ctrl+shift+5"),
     ("clipboard", "ctrl+shift+6"),
+    ("video", "ctrl+shift+7"),
 ];
 
 /// The area captured last, in the pixels of its screen.
@@ -25,6 +26,42 @@ pub const ACTIONS: [(&str, &str); 6] = [
 pub struct Last {
     pub monitor: u32,
     pub rect: Rect,
+}
+
+/// How videos are recorded.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Recording {
+    pub microphone: bool,
+    /// What the computer plays.
+    pub sound: bool,
+    /// Clicks are marked with a ring.
+    pub clicks: bool,
+    /// Three seconds of countdown before it.
+    pub count: bool,
+}
+
+impl Default for Recording {
+    fn default() -> Self {
+        Self { microphone: false, sound: true, clicks: true, count: true }
+    }
+}
+
+/// How finished videos are saved: as the last time.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Saving {
+    pub gif: bool,
+    pub small: bool,
+    pub sound: bool,
+    /// Empty: "Perecix Capture" in the user's videos.
+    pub folder: String,
+}
+
+impl Default for Saving {
+    fn default() -> Self {
+        Self { gif: false, small: false, sound: true, folder: String::new() }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -55,6 +92,8 @@ pub struct Settings {
     /// The number of the next picture.
     pub number: u32,
     pub last: Option<Last>,
+    pub video: Recording,
+    pub film: Saving,
 }
 
 impl Default for Settings {
@@ -75,6 +114,8 @@ impl Default for Settings {
             tab: Spot::default(),
             number: 1,
             last: None,
+            video: Recording::default(),
+            film: Saving::default(),
         }
     }
 }
@@ -97,7 +138,9 @@ impl Settings {
                 v[k] = new.clone();
             }
         }
-        serde_json::from_value::<Self>(v).map(Self::sanitized).map_err(|e| e.to_string())
+        let mut s = serde_json::from_value::<Self>(v).map_err(|e| e.to_string())?;
+        s.film.folder.clone_from(&self.film.folder);
+        Ok(s.sanitized())
     }
 
     pub fn hotkey(&self, action: &str) -> &str {
@@ -137,11 +180,12 @@ mod tests {
     #[test]
     fn only_known_and_allowed_settings_change() {
         let s = Settings::default()
-            .patched(&json!({ "theme": "dark", "language": "xx", "folder": "/", "nothing": 1, "delay": 0, "pattern": " ", "hotkeys": { "area": "", "x": "a" } }))
+            .patched(&json!({ "theme": "dark", "language": "xx", "folder": "/", "nothing": 1, "delay": 0, "pattern": " ", "film": { "gif": true, "folder": "/" }, "hotkeys": { "area": "", "x": "a" } }))
             .unwrap();
         assert_eq!((s.theme.as_str(), s.language.as_str(), s.folder.as_str(), s.delay), ("dark", "system", "", 1));
         assert_eq!((s.hotkey("area"), s.hotkey("window"), s.hotkeys.len()), ("", "ctrl+shift+2", ACTIONS.len()));
         assert_eq!(s.pattern, names::DEFAULT_PATTERN);
+        assert_eq!((s.film.gif, s.film.sound, s.film.folder.as_str()), (true, true, ""));
         assert!(Settings::default().patched(&json!({ "delay": "soon" })).is_err());
     }
 
@@ -149,6 +193,7 @@ mod tests {
     fn an_older_file_is_read() {
         let s: Settings = serde_json::from_value(json!({ "theme": "dark" })).unwrap();
         assert_eq!((s.theme.as_str(), s.number, s.after.as_str()), ("dark", 1, "preview"));
-        assert!(s.leave_notes && s.tab.visible);
+        assert!(s.leave_notes && s.tab.visible && s.video.sound && !s.video.microphone);
+        assert_eq!(s.clone().sanitized().hotkey("video"), "ctrl+shift+7");
     }
 }

@@ -6,9 +6,11 @@ import type { Item, Settings as EditorSettings } from '../editor/host';
 export interface AppItem extends Item {
   /** Changes with every saving. */
   version: number;
+  /** It is a video: 30 pictures in every second. */
+  film?: { pictures: number; sound: boolean; size: number };
 }
 
-export type Action = 'area' | 'window' | 'screen' | 'again' | 'bar' | 'clipboard';
+export type Action = 'area' | 'window' | 'screen' | 'again' | 'bar' | 'clipboard' | 'video';
 export type Kind = 'area' | 'window' | 'screen';
 
 export interface AppSettings {
@@ -23,6 +25,8 @@ export interface AppSettings {
   delay: number;
   pdf_notes: boolean;
   leave_notes: boolean;
+  video: { microphone: boolean; sound: boolean; clicks: boolean; count: boolean };
+  film: { gif: boolean; small: boolean; sound: boolean };
   tab: { visible: boolean; edge: Edge; monitor: string; ratio: number; moved: number };
 }
 
@@ -38,6 +42,8 @@ export interface Info {
   allowed: boolean;
   /** Perecix Notes is on this computer. */
   notes: boolean;
+  /** Where the finished videos are saved. */
+  films: string;
 }
 
 export interface Box { x: number; y: number; w: number; h: number }
@@ -46,6 +52,7 @@ export interface Begin {
   index: number;
   kind: Kind;
   bar: boolean;
+  video: boolean;
   w: number;
   h: number;
   zoom: number;
@@ -62,7 +69,25 @@ export interface Choice {
   kind: Kind;
   rect?: Box;
   window?: string;
-  action: 'done' | 'edit' | 'copy';
+  action: 'done' | 'edit' | 'copy' | 'record';
+}
+
+/** A video being recorded. */
+export interface Recording {
+  stage: '' | 'setup' | 'count' | 'busy' | 'live';
+  microphone: '' | 'none' | 'denied' | 'ask' | 'ready';
+  window: boolean;
+  hole: Box;
+}
+
+/** What is kept of a video: the first picture of each part, and the one after its last. */
+export type Part = [number, number];
+
+export interface FilmDoc {
+  v: 1;
+  zoom: number;
+  cuts: Part[];
+  splits: number[];
 }
 
 export interface View { name: 'library' | 'settings' | 'editor'; id: string | null }
@@ -98,6 +123,28 @@ export const api = {
   cancel: () => invoke<void>('capture_cancel'),
   countdownLeft: () => invoke<number>('countdown_left'),
 
+  video: () => invoke<Recording>('video_view'),
+  videoLevel: () => invoke<{ seconds: number; level: number; paused: boolean }>('video_level'),
+  videoFit: (w: number, h: number) => invoke<void>('video_fit', { w, h }),
+  videoMicrophone: () => invoke<boolean>('video_microphone'),
+  videoBegin: () => invoke<void>('video_begin'),
+  videoPause: (on: boolean) => invoke<void>('video_pause', { on }),
+  videoFinish: () => invoke<void>('video_finish'),
+  videoDiscard: () => invoke<void>('video_discard'),
+  videoCancel: () => invoke<void>('video_cancel'),
+
+  film: (id: string) => convertFileSrc(`@film/${id}`, 'capture'),
+  filmFrame: (id: string, n: number, h: number) => convertFileSrc(`@frame/${n}/${h}/${id}`, 'capture'),
+  filmStore: (id: string, doc: FilmDoc) => invoke<AppItem>('film_store', { id, doc }),
+  filmSave: (order: { id: string; keep: Part[]; gif: boolean; small: boolean; sound: boolean; name: string }) => invoke<{ name: string; size: number }>('film_save', { order }),
+  filmStop: (id: string) => invoke<void>('film_stop', { id }),
+  filmShow: (id: string) => invoke<void>('film_show', { id }),
+  /** `saved`: what was saved last, otherwise the recording itself. */
+  filmCopy: (id: string, saved: boolean) => invoke<void>('film_copy', { id, saved }),
+  filmOpen: (id: string) => invoke<void>('film_open', { id }),
+  filmPicture: (id: string, n: number) => invoke<AppItem>('film_picture', { id, n }),
+  filmFolder: () => invoke<Info>('film_folder'),
+
   startView: () => invoke<View>('start_view'),
   ready: () => invoke<void>('ready'),
   openView: (name: View['name'], id: string | null = null) => invoke<void>('open_view', { name, id }),
@@ -115,6 +162,7 @@ export const api = {
   tabCapture: (kind: Action) => invoke<void>('tab_capture', { kind }),
 
   items: () => invoke<AppItem[]>('items'),
+  item: (id: string) => invoke<AppItem>('item_get', { id }),
   open: (id: string) => invoke<AppItem & { doc: Doc; assets: string[] }>('item_open', { id }),
   asset: (id: string, name: string) => invoke<ArrayBuffer>('item_asset', { id, name }),
   thumb: (i: AppItem) => `${convertFileSrc(i.id, 'capture')}?v=${i.version}`,
