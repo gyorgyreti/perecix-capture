@@ -69,7 +69,7 @@ Others can be chosen, or turned off, in **Settings → Shortcuts**.
 - **While selecting** the screen is frozen. The arrow keys move the selection by a pixel, with Shift they change its size;
   Enter takes it, Esc cancels.
 - **The tab** at the edge of the screen offers the same when the mouse is over it, and opens the main window. Drag it to any
-  edge of any screen; it stays beside the tabs of the other Perecix apps. It can be hidden in the settings.
+  edge of any screen; it lands exactly where you see it while dragging, and the tabs of the other Perecix apps make room for it. It can be hidden in the settings.
 - **The notes of Perecix Notes** are left out of the pictures. This can be turned off, and with **a window** one note can
   still be taken.
 - **After it** a small preview appears in the corner: copy, save, edit, or drag it into another program. The settings can

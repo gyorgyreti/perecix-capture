@@ -70,7 +70,7 @@ A **Beállítások → Gyorsbillentyűk** résznél mást is választhatsz, vagy
 - **Kijelölés közben** a képernyő ki van merevítve. A nyilak képpontonként mozgatják a kijelölést, Shifttel a méretét
   állítják; az Enter elkészíti, az Esc megszakítja.
 - **A fül** a képernyő szélén ugyanezeket kínálja, ha ráviszed az egeret, és onnan nyílik a főablak is. Bármelyik képernyő
-  bármelyik szélére húzhatod; a többi Perecix app füle mellé áll. A beállításokban elrejthető.
+  bármelyik szélére húzhatod; pontosan ott marad, ahol húzás közben látod, a többi Perecix app füle pedig helyet ad neki. A beállításokban elrejthető.
 - **A Perecix Notes cetlijei** kimaradnak a képekből. Ez kikapcsolható, és az **ablak** felvétellel egy cetli külön is
   lefényképezhető.
 - **Utána** egy kis előnézet jelenik meg a sarokban: másolhatod, mentheted, szerkesztheted, vagy áthúzhatod egy másik

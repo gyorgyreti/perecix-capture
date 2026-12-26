@@ -172,31 +172,54 @@ def main():
             app.js("tab", touch("pointerdown", 0)), app.js("tab", touch("pointermove", 20))
             app.until("it is dragged", lambda: app.js("tab", "!!document.querySelector('.drag')"))
             app.ask(pointer=[left + 5, top + tall / 2, True])
-            app.until("it is at the left edge, larger", lambda: abs(where()[0] - left) < 2 and where()[2] > w * 1.3 and app.visible("tab-strip"))
+            app.until("it is at the left edge, its window is larger", lambda: abs(where()[0] - left) < 2 and where()[2] > w * 2)
             app.shot("tab", "tab-dragged")
-            other = [left + wide - w, top + (tall - h) * wish["ratio"], w, h]
-            # A real hand: many small steps down past the other tab, and a fast one back. The tab is always at the pointer.
-            def follow(py, slack=3):
+            tabs = folder / "data" / "tabs"
+            # A real hand: many small steps down past the other tab, and fast ones. The tab is always at the pointer, and tells
+            # the other one where to go to make room.
+            other = json.loads((tabs / "safe.json").read_text())
+            room = tall - h
+            grab = where()[1] + where()[3] / 2 - top - tall / 2
+            def follow(py):
                 app.ask(pointer=[left + wide - 3, py, True])
-                app.until(f"the tab is at the pointer ({py:.0f})", lambda: abs(where()[1] + where()[3] / 2 - py) < slack)
-                r, o = where(), other
-                assert not (r[0] < o[0] + o[2] - 2 and o[0] + 2 < r[0] + r[2] and r[1] < o[1] + o[3] - 2 and o[1] + 2 < r[1] + r[3]), (r, o)
-            begin_y, end_y = other[1] - h, other[1] + 2 * h
+                middle = max(top + h / 2, min(top + tall - h / 2, py + grab))
+                app.until(f"the tab is at the pointer ({py:.0f})", lambda: abs(where()[1] + where()[3] / 2 - middle) < 2 and where()[0] > left + w)
+                time.sleep(.02)
+                moving = json.loads((tabs / "now.moving").read_text())
+                mine, its = room * moving["wish"]["ratio"], room * dict(moving["places"]).get("safe", other["ratio"])
+                assert abs(top + mine + h / 2 - middle) < 2 and abs(mine - its) > h - 2, (middle, moving)
+                return mine, its
+            at = top + room * other["ratio"]
+            begin_y, end_y = at - h, at + 2 * h
             for i in range(61):
                 follow(begin_y + (end_y - begin_y) * i / 60)
             for py in (begin_y, end_y, top + tall * .8, begin_y):
                 follow(py)
-            check("dragged past the other tab it goes with the pointer, in small steps and fast ones too")
-            # Let go over the other tab: it stays beside it.
-            app.ask(pointer=[left + wide - 5, top + (tall - h) * .25 + h * .7, True])
-            app.until("it is on the inner side of the other", lambda: abs(where()[0] + where()[2] - left - wide + w) < 2)
-            app.ask(pointer=[left + wide - 5, top + (tall - h) * .25 + h * .7, False])
-            app.until("it is let go", lambda: not app.visible("tab-strip") and abs(where()[2] - w) < 2)
-            app.until("it is right under the other", lambda: abs(where()[1] - top - (tall - h) * .25 - h) < 2)
+            check("dragged past the other tab it goes with the pointer, and the other one is told to make room")
+            # Let go over the other tab: it is there where it was seen.
+            mine, its = follow(at + h * .7)
+            app.ask(pointer=[left + wide - 3, at + h * .7, False])
+            app.until("it is let go", lambda: abs(where()[2] - w) < 2 and not (tabs / "now.moving").exists())
+            assert abs(where()[1] - top - mine) < 2, (where(), top + mine)
+            (tabs / "safe.json").write_text(json.dumps({**other, "ratio": its / room}))
+            time.sleep(1)
+            assert abs(where()[1] - top - mine) < 2, (where(), top + mine)
+            check("it lands where it was seen while it was dragged")
+            # Another one is dragged over it: it makes room at once, and stays there when that is let go.
+            y = where()[1]
+            aside = (mine - h if mine > room / 2 else mine + h) / room
+            mover = {**other, "ratio": mine / room, "moved": 9999999999999}
+            (tabs / "now.moving").write_text(json.dumps({"wish": mover, "places": [["capture", aside]]}))
+            app.until("it makes room", lambda: abs(where()[1] - top - room * aside) < 1, 1)
+            (tabs / "safe.json").write_text(json.dumps(mover))
+            (tabs / "now.moving").unlink()
+            time.sleep(1.5)
+            assert abs(where()[1] - top - room * aside) < 1, where()
+            check("it makes room for another one that is being dragged")
             kept = json.loads(settings.read_text())["tab"]
             assert kept["edge"] == "right" and kept["moved"] > 0, kept
             app.ask(pointer=[0, 0, False])
-            check("the tab can be dragged, but not onto another one")
+            check("where it was put is kept")
 
             app.ask(start="bar")
             app.until("the overlay", lambda: app.visible("overlay-0"))

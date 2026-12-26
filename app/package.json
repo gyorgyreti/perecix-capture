@@ -1,7 +1,7 @@
 {
   "name": "perecix-capture",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.4.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
-    "perecix-common": "https://github.com/gyorgyreti/perecix-common/releases/download/v1.0.0/perecix-common-1.0.0.tgz"
+    "perecix-common": "https://github.com/gyorgyreti/perecix-common/releases/download/v2.0.0/perecix-common-2.0.0.tgz"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
