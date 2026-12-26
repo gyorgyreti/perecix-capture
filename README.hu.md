@@ -95,7 +95,8 @@ A **Beállítások → Gyorsbillentyűk** résznél mást is választhatsz, vagy
   a mikrofon, a gép hangja, egy karika a kattintások körül, és legyen-e visszaszámlálás. Felvétel közben a sáv mutatja az időt és a mikrofon hangerejét;
   szüneteltetheted, befejezheted vagy eldobhatod. A sáv, a keret és a Perecix Notes cetlijei nincsenek rajta a videón.
 - **Ha a felvett ablak bezárul,** vagy majdnem betelt a lemez, a felvétel véget ér, és ami addig elkészült, megmarad.
-- **A vágóban** húzd végig az egeret a képkockákon, és vedd ki a kijelölt részt. A zöld fogók az elejét és a végét vágják le.
+- **A vágóban** húzd végig az egeret a képkockákon, és vedd ki a kijelölt részt. A sárga
+  kijelölést a közepénél fogva arrébb húzhatod, a két szélénél fogva átméretezheted. A zöld fogók az elejét és a végét vágják le.
   Ami kikerült, csíkosan ott marad: kattints rá, és rakd vissza. Az eredeti felvétel sosem változik.
 - **Mentés:** MP4 vagy GIF, eredeti vagy kisebb méretben, az egész vagy csak a kijelölt rész, a választott mappába
   (`Videók/Perecix Capture`, Macen `Filmek/Perecix Capture`). Meglévő fájlt sosem ír felül.

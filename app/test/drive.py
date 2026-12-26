@@ -438,6 +438,17 @@ def film():
                 return app.until(f"{n} cuts are saved", lambda: (lambda c: c if len(c) == n else None)(doc()["cuts"]) if n else doc()["cuts"] == [])
             pull(.3, .6)
             app.until("the selection", lambda: "Selected" in words("main"))
+            place = lambda: app.js("main", "(({ left, width }) => [parseFloat(left), parseFloat(width)])(document.querySelector('.sel').style)")
+            cursor = lambda x: app.js("main", """(() => {
+              const l = document.querySelector('.line'), r = l.getBoundingClientRect();
+              l.dispatchEvent(new PointerEvent('pointermove', { clientX: r.left + r.width * %s, clientY: r.top + 70, bubbles: true }));
+              return true;
+            })()""" % x) and (time.sleep(.1), app.js("main", "getComputedStyle(document.querySelector('.strip')).cursor"))[1]
+            left, wide = place()
+            assert [cursor(x) for x in (left / 100, left / 100 + wide / 200, (left + wide) / 100, .9)] == ["ew-resize", "grab", "ew-resize", "text"]
+            pull(.42, .5)
+            now = place()
+            assert abs(now[0] - left - 8) < 1.5 and abs(now[1] - wide) < .01, (left, wide, now)
             app.shot("main", "cutter-selected")
             app.js("main", press("Delete"))
             one = cuts(1)[0]
@@ -486,7 +497,9 @@ def film():
             app.js("main", click("Save")), there("main", "GIF")
             app.until("GIF is chosen", lambda: json.loads(settings.read_text())["film"]["gif"])
             app.js("main", "document.querySelector('section .go').click(), 1")
-            gif = app.until("the GIF", lambda: list(videos.glob("*.gif")), 60)[0]
+            # Its name is there for a moment at the beginning too, when the folder is tried.
+            app.until("the GIF", lambda: list(videos.glob("*.gif")) and "Another folder" not in words("main") and "Folder" in words("main"), 60)
+            gif = next(videos.glob("*.gif"))
             assert gif.read_bytes()[:6] == b"GIF89a" and not list(videos.glob(".*")), (gif, gif.read_bytes()[:12], list(videos.iterdir()))
             if SHOTS:
                 (pathlib.Path(SHOTS) / "video.gif").write_bytes(gif.read_bytes())

@@ -94,7 +94,8 @@ Others can be chosen, or turned off, in **Settings → Shortcuts**.
   sound of the computer, a ring around the clicks, and a countdown. While it is being recorded, the bar shows the time and how loud the microphone is;
   you can pause, finish or throw it away. The bar, the frame and the notes of Perecix Notes are not in the video.
 - **If the recorded window is closed** or the disk is nearly full, the recording ends, and what was recorded is kept.
-- **In the cutter** drag along the frames and take the selected part out. The green handles cut off the beginning and the end.
+- **In the cutter** drag along the frames and take the selected part out. The yellow
+  selection can be moved by its middle and made longer or shorter by its two ends. The green handles cut off the beginning and the end.
   What was taken out stays there striped: click it and put it back. The original recording never changes.
 - **Saving:** MP4 or GIF, in the original size or smaller, the whole or only the selected part, into the chosen folder
   (`Videos/Perecix Capture`, on a Mac `Movies/Perecix Capture`). A file that is already there is never overwritten.
