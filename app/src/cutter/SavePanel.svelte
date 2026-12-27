@@ -6,7 +6,7 @@
   import { clock, FPS } from '../lib/time';
   import { t } from '../lib/ui.svelte';
   import { kept, length } from './cuts';
-  import { jobs, save } from './saving.svelte';
+  import { jobs, save, stop } from './saving.svelte';
   import type { Film } from './state.svelte';
 
   let { f, close, seconds }: { f: Film; close: () => void; seconds: (pictures: number) => string } = $props();
@@ -62,7 +62,7 @@
   {:else if job.state === 'run'}
     <b>{t('savingTo', { ext: job.gif ? '.gif' : '.mp4' })}</b>
     <div class="bar" role="progressbar" aria-label={t('save')} aria-valuenow={percent} aria-valuemin="0" aria-valuemax="100"><i style="width: {percent}%"></i></div>
-    <div class="row"><span class="muted">{job.left === null ? `${percent}%` : t('timeLeft', { p: percent, n: job.left })}</span><button type="button" class="btn" onclick={() => api.filmStop(f.item.id)}>{t('cancel')}</button></div>
+    <div class="row"><span class="muted">{job.left === null ? `${percent}%` : t('timeLeft', { p: percent, n: job.left })}</span><button type="button" class="btn" onclick={() => stop(f.item.id)}>{t('cancel')}</button></div>
     <p class="muted">{t('meanwhile')}</p>
   {:else if job.state === 'done'}
     <b><span class="ok"><Icon name="check" size={18} /></span>{t('savedFile')}</b>

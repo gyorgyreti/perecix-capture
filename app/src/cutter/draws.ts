@@ -5,11 +5,14 @@ import { isText } from '../editor/text';
 import type { Part } from '../lib/api';
 import { FPS } from '../lib/time';
 import { kept, slid } from './cuts';
+import { copied, keyed, lookAt, readKeys, same, type Key } from './motion';
 
 export interface Drawn {
   s: Shape;
   /** The first picture it is on, and the one after the last. */
   at: Part;
+  /** It moves: where it is and how large at these pictures. Those outside of `at` still count. See `motion.ts`. */
+  keys?: Key[];
 }
 
 /** A new drawing is seen for this long. */
@@ -40,14 +43,27 @@ export function spanOf(k: string, t: number, cuts: Part[], all: number): Part {
 
 export const seenAt = (draws: Drawn[], t: number) => draws.filter(({ at }) => t >= at[0] && t < at[1]);
 
-/** The drawings after those that were seen (`before`) were changed to `after`: some are new, some are gone. */
-export function changed(draws: Drawn[], before: Shape[], after: Shape[], span: (s: Shape) => Part): Drawn[] {
-  const now = new Map(after.map((s) => [s.id, s])), old = new Set(before.map((s) => s.id)), known = new Set(draws.map((d) => d.s.id));
-  const stay = draws.filter((d) => !old.has(d.s.id) || now.has(d.s.id)).map((d) => (now.has(d.s.id) && now.get(d.s.id) !== d.s ? { ...d, s: now.get(d.s.id)! } : d));
-  return [...stay, ...after.filter((s) => !known.has(s.id)).map((s) => ({ s, at: span(s) }))];
+/**
+ * The drawings after those that were seen on the picture `t` (`before`) were changed to `after`: some are new, some are gone.
+ * One that moves gets its new place only there, everything else of it changes all along.
+ */
+export function changed(draws: Drawn[], before: Shape[], after: Shape[], t: number, fresh: (s: Shape) => Drawn): Drawn[] {
+  const now = new Map(after.map((s) => [s.id, s])), old = new Map(before.map((s) => [s.id, s])), known = new Set(draws.map((d) => d.s.id));
+  const stay = draws.filter((d) => !old.has(d.s.id) || now.has(d.s.id)).map((d) => {
+    const s = now.get(d.s.id), was = old.get(d.s.id);
+    if (!s || s === (was ?? d.s)) return d;
+    return d.keys ? { ...d, s, keys: was && same(was, s) ? d.keys : keyed(d.keys, t, s) } : { ...d, s };
+  });
+  return [...stay, ...after.filter((s) => !known.has(s.id)).map(fresh)];
 }
 
-const put = (draws: Drawn[], id: string, at: Part) => draws.map((d) => (d.s.id === id ? { ...d, at } : d));
+/** A copy of `from`, which is seen on the picture `t`: it is there as long, and moves the same way. */
+export function copyOf(from: Drawn, s: Shape, t: number): Drawn {
+  return { s, at: from.at, ...(from.keys && { keys: copied(from.keys, lookAt(from, t), s) }) };
+}
+
+export const swapped = (draws: Drawn[], id: string, f: (d: Drawn) => Drawn) => draws.map((d) => (d.s.id === id ? f(d) : d));
+const put = (draws: Drawn[], id: string, at: Part) => swapped(draws, id, (d) => ({ ...d, at }));
 
 /** One end of it moved to `t`. */
 export function stretched(draws: Drawn[], id: string, side: 0 | 1, t: number, all: number): Drawn[] {
@@ -57,10 +73,12 @@ export function stretched(draws: Drawn[], id: string, side: 0 | 1, t: number, al
   return put(draws, id, side ? [a, Math.min(all, Math.max(t, a + SHORT))] : [Math.max(0, Math.min(t, b - SHORT)), b]);
 }
 
-/** Moved as a whole; see `slid`. */
+/** Moved as a whole, with its points; see `slid`. */
 export function shifted(draws: Drawn[], id: string, by: number, all: number, stops: number[], near: number): Drawn[] {
   const d = draws.find((q) => q.s.id === id);
-  return d ? put(draws, id, slid(d.at, by, all, stops, near)) : draws;
+  if (!d) return draws;
+  const at = slid(d.at, by, all, stops, near), step = at[0] - d.at[0];
+  return swapped(draws, id, () => ({ ...d, at, ...(d.keys && { keys: d.keys.map((k) => ({ ...k, t: k.t + step })) }) }));
 }
 
 export const lasting = put;
@@ -88,6 +106,7 @@ export function readDraws(raw: unknown, all: number): Drawn[] {
     const shape = readShape(s), a = Math.max(0, Math.round(at[0])), b = Math.min(all, Math.round(at[1]));
     if (!KINDS.includes(shape.k) || b <= a || blank([{ s: shape, at: [a, b] }])) return [];
     ids.add(s.id);
-    return [{ s: shape, at: [a, b] }];
+    const keys = readKeys(d.keys, shape.k);
+    return [{ s: shape, at: [a, b], ...(keys.length && { keys }) }];
   });
 }

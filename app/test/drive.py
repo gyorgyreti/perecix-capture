@@ -602,6 +602,19 @@ def film():
             assert shorter[0] == 30 and shorter[1] > 40, shorter
             check("drawn on, and the strip of a drawing sets when it is seen")
 
+            # It moves to the top right while it is seen; the frame stays selected.
+            key("m")
+            assert app.until("its first point", lambda: doc()["draws"][1].get("keys"))[0]["t"] == 30
+            # The arrow keys would move the drawing now.
+            for _ in range(4):
+                app.js("main", "document.querySelector('.play').nextElementSibling.click(), 1")
+            app.until("four pictures later", lambda: "Drag the drawing" in words("main"))
+            put((.6, .5), (.6, .3))
+            keys = app.until("its second point", lambda: (lambda k: k if len(k) == 2 else None)(doc()["draws"][1]["keys"]))
+            assert keys[1]["t"] == 34 and keys[1]["s"]["y1"] < keys[0]["s"]["y1"] - 20 and abs(keys[1]["s"]["x1"] - keys[0]["s"]["x1"]) < 2, keys
+            app.shot("main", "cutter-moving")
+            check("a drawing moves from point to point")
+
             key("Escape"), key("Escape"), key("Escape")
             app.until("the tools are away", lambda: not app.js("main", "!!document.querySelector('.over.draws')"))
             key("Home"), key("k")
@@ -627,12 +640,12 @@ def film():
                   const ask = window.__TAURI_INTERNALS__.invoke, item = await ask('film_picture', { id: %s, n: %d }), b = await createImageBitmap(new Blob([await ask('item_asset', { id: item.id, name: 'base' })]));
                   const c = document.createElement('canvas'), g = c.getContext('2d'); [c.width, c.height] = [b.width, b.height]; g.drawImage(b, 0, 0);
                   const at = (x, y) => [...g.getImageData(Math.round(x * c.width), Math.round(y * c.height), 1, 1).data.slice(0, 3)];
-                  window.seen = [at(.25, .25), at(.7, .5), at(.7, .7)];
+                  window.seen = [at(.25, .25), at(.7, .5), at(.7, .7), at(.7, .3)];
                 })().catch((e) => (window.seen = String(e))), 1""" % (json.dumps(f"{trial.parent.name}/{trial.name}"), n))
                 return app.until("its colours", lambda: app.js("main", "window.seen"))
-            first, later = colors(5), colors(33)
+            first, later, moved = colors(5), colors(30), colors(36)
             dark, red = lambda c: max(c) < 60, lambda c: c[0] > c[1] + 60 and c[0] > c[2] + 60
-            assert dark(first[0]) and dark(later[0]) and not red(first[1]) and red(later[1]) and min(later[2]) > 180, (first, later)
+            assert dark(first[0]) and dark(later[0]) and not red(first[1]) and red(later[1]) and min(later[2]) > 180 and not red(later[3]) and red(moved[3]) and not red(moved[1]), (first, later, moved)
             assert film.read_bytes() == whole.read_bytes(), "the recording was changed"
             for p in {*saved()} - before | {trial, trial.with_suffix(".mp4")}:
                 p.unlink()

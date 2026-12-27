@@ -4,6 +4,7 @@
 import { corners, intersect, newDoc, type Doc, type Rect, type Shape } from '../editor/doc';
 import { blockOf, drawOnly, drawOrder } from '../editor/render';
 import type { Part } from '../lib/api';
+import { lookAt, same } from './motion';
 import type { Drawn } from './draws';
 
 /** One thing over the video, in the pixels of the recording. The order is that of drawing: the lowest is the first. */
@@ -28,22 +29,54 @@ export function outwards(r: Rect, w: number, h: number): Rect | null {
   return intersect([x, y, Math.ceil(r[0] + r[2]) - x, Math.ceil(r[1] + r[3]) - y], [0, 0, w, h]);
 }
 
+/** What is drawn at once, and on which pictures. */
+export interface Turn {
+  shapes: Shape[];
+  at: Part;
+}
+
+/** The pictures of the recording that get into the finished video; into a GIF only every third (`GIF_EVERY` in export.rs). */
+export function wanted(keep: Part[], every = 1): number[] {
+  const out: number[] = [];
+  let n = 0;
+  for (const [a, b] of keep) for (let t = a; t < b; t++) if (n++ % every === 0) out.push(t);
+  return out;
+}
+
+/**
+ * Drawings that are seen together during `at`. If one of them moves, there is a turn for every picture on which it is
+ * somewhere else. Each turn lasts until the next one, so there is never a picture between two without them.
+ */
+export function turns(draws: Drawn[], at: Part, pictures: number[]): Turn[] {
+  if (!draws.some((d) => d.keys)) return [{ shapes: draws.map((d) => d.s), at }];
+  const out: Turn[] = [];
+  for (const t of pictures) {
+    if (t < at[0] || t >= at[1]) continue;
+    const shapes = draws.map((d) => lookAt(d, t)), was: Turn | undefined = out[out.length - 1];
+    if (was && shapes.every((s, i) => same(s, was.shapes[i]))) continue;
+    if (was) was.at = [was.at[0], t];
+    out.push({ shapes, at: [was ? t : at[0], at[1]] });
+  }
+  return out.length ? out : [{ shapes: draws.map((d) => lookAt(d, at[0])), at }];
+}
+
 /** The spotlights darken everything around them together, so between two changes they are one drawing. */
-export function together(spots: Drawn[]): { shapes: Shape[]; at: Part }[] {
+export function together(spots: Drawn[], pictures: number[] = []): Turn[] {
   const ends = [...new Set(spots.flatMap((d) => d.at))].sort((a, b) => a - b);
   return ends.slice(1).flatMap((b, i) => {
-    const a = ends[i], shapes = spots.filter((d) => d.at[0] <= a && d.at[1] >= b).map((d) => d.s);
-    return shapes.length ? [{ shapes, at: [a, b] as Part }] : [];
+    const a = ends[i], seen = spots.filter((d) => d.at[0] <= a && d.at[1] >= b);
+    return seen.length ? turns(seen, [a, b], pictures) : [];
   });
 }
 
 const veiled = (s: Shape) => s.k === 'cover' && (s.mode === 'blur' || s.mode === 'mosaic');
 
 /** What has to be drawn, in its order. What is only on parts that are cut out is left out. */
-export function planned(draws: Drawn[], keep: Part[], doc: Doc): { shapes: Shape[]; at: Part }[] {
+export function planned(draws: Drawn[], keep: Part[], doc: Doc, every = 1): Turn[] {
+  const pictures = draws.some((d) => d.keys) ? wanted(keep, every) : [];
   const seen = draws.filter(({ at }) => keep.some(([a, b]) => at[0] < b && at[1] > a)), of = new Map(seen.map((d) => [d.s.id, d]));
   const order = drawOrder({ ...doc, shapes: seen.map((d) => d.s) }), spots = order.filter((s) => s.k === 'spot');
-  return order.flatMap((s) => (s.k !== 'spot' ? [{ shapes: [s], at: of.get(s.id)!.at }] : s === spots[0] ? together(spots.map((q) => of.get(q.id)!)) : []));
+  return order.flatMap((s) => (s.k !== 'spot' ? turns([of.get(s.id)!], of.get(s.id)!.at, pictures) : s === spots[0] ? together(spots.map((q) => of.get(q.id)!), pictures) : []));
 }
 
 const sheet = (w: number, h: number) => {
@@ -53,13 +86,24 @@ const sheet = (w: number, h: number) => {
   return c.getContext('2d', { willReadFrequently: true })!;
 };
 
-/** On black above and on white below, cut to the part where it does anything. */
-function twice(ctx: CanvasRenderingContext2D, doc: Doc): { at: Rect; picture: HTMLCanvasElement } | null {
-  const { width: w, height: h } = ctx.canvas;
+interface Both {
+  /** The part where it does anything. */
+  at: Rect;
+  black: ImageData;
+  white: ImageData;
+}
+
+/** What it does to black and to white in this part of the picture (whole pixels), `k` times as large. */
+function both(ctx: CanvasRenderingContext2D, doc: Doc, [x, y, pw, ph]: Rect, k = 1): Both | null {
+  const w = Math.ceil(pw * k), h = Math.ceil(ph * k);
   const on = (color: string) => {
     ctx.fillStyle = color;
     ctx.fillRect(0, 0, w, h);
+    ctx.save();
+    ctx.scale(k, k);
+    ctx.translate(-x, -y);
     drawOnly(ctx, doc);
+    ctx.restore();
     return ctx.getImageData(0, 0, w, h);
   };
   const black = on('#000000'), white = on('#ffffff'), a = new Uint32Array(black.data.buffer), b = new Uint32Array(white.data.buffer);
@@ -73,17 +117,39 @@ function twice(ctx: CanvasRenderingContext2D, doc: Doc): { at: Rect; picture: HT
       u = y + 1;
     }
   }
-  if (r <= l) return null;
-  const out = sheet(r - l, 2 * (u - t));
-  out.putImageData(black, -l, -t, l, t, r - l, u - t);
-  out.putImageData(white, -l, u - t - t, l, t, r - l, u - t);
-  return { at: [l, t, r - l, u - t], picture: out.canvas };
+  return r <= l ? null : { at: [l, t, r - l, u - t], black, white };
 }
 
-export async function layersOf(draws: Drawn[], keep: Part[], w: number, h: number, unit: number): Promise<{ over: Laid[]; parts: [string, Blob][] }> {
-  const doc = newDoc('', w, h, unit), over: Laid[] = [], parts: [string, Blob][] = [];
-  let ctx: CanvasRenderingContext2D | null = null;
-  for (const { shapes, at: [from, to] } of planned(draws, keep, doc)) {
+/** On black above and on white below, cut to the part where it does anything. */
+function twice(ctx: CanvasRenderingContext2D, doc: Doc, area: Rect): { at: Rect; picture: HTMLCanvasElement } | null {
+  const made = both(ctx, doc, area);
+  if (!made) return null;
+  const { at: [l, t, w, h], black, white } = made, out = sheet(w, 2 * h);
+  out.putImageData(black, -l, -t, l, t, w, h);
+  out.putImageData(white, -l, h - t, l, t, w, h);
+  return { at: [area[0] + l, area[1] + t, w, h], picture: out.canvas };
+}
+
+/** The small picture in which it is looked for first where something that moves is: most of it is far smaller than the video. */
+const ROUGHLY = 1 / 8;
+function roughly(ctx: CanvasRenderingContext2D, doc: Doc, w: number, h: number): Rect {
+  const made = both(ctx, doc, [0, 0, w, h], ROUGHLY);
+  // A thin line may be too faint in it to be found.
+  if (!made) return [0, 0, w, h];
+  const [x, y, pw, ph] = made.at.map((v) => v / ROUGHLY), more = 2 / ROUGHLY;
+  return intersect([x - more, y - more, pw + 2 * more, ph + 2 * more], [0, 0, w, h])!;
+}
+
+/**
+ * `every`: only every so many pictures of the finished video are needed. `step` hears how much is done, 0 to 1, and tells
+ * whether to go on; if not, there is no answer.
+ */
+export async function layersOf(draws: Drawn[], keep: Part[], w: number, h: number, unit: number, every = 1, step: (done: number) => boolean = () => true): Promise<{ over: Laid[]; parts: [string, Blob][] } | null> {
+  const doc = newDoc('', w, h, unit), over: Laid[] = [], parts: [string, Blob][] = [], plan = planned(draws, keep, doc, every);
+  const moving = new Set(draws.filter((d) => d.keys).map((d) => d.s.id));
+  let ctx: CanvasRenderingContext2D | null = null, n = 0;
+  for (const { shapes, at: [from, to] } of plan) {
+    if (!step(n++ / plan.length)) return null;
     const [s] = shapes, hides = s.k === 'cover', place = hides ? outwards(corners(s), w, h) : null;
     if (hides && !place) continue;
     if (veiled(s)) {
@@ -93,7 +159,7 @@ export async function layersOf(draws: Drawn[], keep: Part[], w: number, h: numbe
     }
     ctx ??= sheet(w, h);
     const whole = place ? [{ ...s, x1: place[0], y1: place[1], x2: place[0] + place[2], y2: place[1] + place[3] }] : shapes;
-    const made = twice(ctx, { ...doc, shapes: whole });
+    const what = { ...doc, shapes: whole }, made = twice(ctx, what, place ?? (shapes.some((q) => moving.has(q.id)) ? roughly(ctx, what, w, h) : [0, 0, w, h]));
     // What should be covered must never be left as it is.
     if (!made && hides) throw new Error('a covering is missing');
     if (!made) continue;

@@ -53,6 +53,7 @@
     camera: 'M4 8h4l2-3h4l2 3h4v11H4zM12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
     clipboard: 'M8 5H5v16h14V5h-3M9 3h6v4H9z',
     dots: 'M5 12h.01M12 12h.01M19 12h.01',
+    motion: 'M4 18.500h.01M8 14.500h.01M11.500 11h.01M14 5h5v5M19 5l-4.500 4.500',
     edit: 'M4 20l1-4L16 5l3 3L8 19z',
     page: 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4',
     mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4',

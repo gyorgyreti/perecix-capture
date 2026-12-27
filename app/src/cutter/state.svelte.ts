@@ -3,7 +3,8 @@
 import { api, type AppItem, type FilmDoc, type Part } from '../lib/api';
 import { FPS } from '../lib/time';
 import { cutAt, ends, kept, length, moved, piece, readCuts, split, take, trimmed, type Cuts } from './cuts';
-import { blank, shifted, stretched } from './draws';
+import { blank, shifted, stretched, swapped } from './draws';
+import { rekeyed } from './motion';
 import { Pen } from './pen.svelte';
 
 /** At the largest zoom this many pictures are seen. */
@@ -123,6 +124,7 @@ export class Film {
   #turned() {
     this.#tag = '';
     this.clear();
+    this.pen.unmark();
     this.pen.follow();
     this.#store();
   }
@@ -181,6 +183,11 @@ export class Film {
     this.c = { ...this.c, draws: how === 'whole' ? shifted(from.draws, id, t, this.all, stops, near) : stretched(from.draws, id, how, t, this.all) };
     const [a, b] = this.c.draws.find((d) => d.s.id === id)!.at;
     this.go(how === 1 ? b - 1 : how === 0 ? a : Math.max(a, Math.min(b - 1, this.t)));
+  }
+  /** A point of a drawing that moves is dragged. */
+  rekey(from: Cuts, id: string, i: number, t: number) {
+    this.c = { ...this.c, draws: swapped(from.draws, id, (d) => rekeyed(d, i, t)) };
+    this.go(this.c.draws.find((d) => d.s.id === id)!.keys![i].t);
   }
 
   // ---- The player
