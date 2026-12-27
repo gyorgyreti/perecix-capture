@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
-    "perecix-common": "https://github.com/gyorgyreti/perecix-common/releases/download/v2.1.0/perecix-common-2.1.0.tgz"
+    "perecix-common": "https://github.com/gyorgyreti/perecix-common/releases/download/v3.0.0/perecix-common-3.0.0.tgz"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
