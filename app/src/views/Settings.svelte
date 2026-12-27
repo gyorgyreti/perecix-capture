@@ -1,7 +1,7 @@
 <script lang="ts">
   import { listen } from '@tauri-apps/api/event';
   import { onMount } from 'svelte';
-  import { api, type Action, type AppSettings } from '../lib/api';
+  import { api, type Action, type AppSettings, type Extension } from '../lib/api';
   import { app, set, use } from '../lib/info.svelte';
   import type { Key } from '../lib/messages';
   import { t } from '../lib/ui.svelte';
@@ -14,6 +14,7 @@
 
   let auto = $state(false), sample = $state(''), problem = $state(''), allowed = $state(app.info.allowed), pattern = $state<HTMLInputElement>();
   let update = $state<{ version: string } | null>(null), checked = $state<'' | 'checking' | 'latest' | 'updating'>(''), percent = $state<number | null>(null);
+  let extension = $state<Extension | null>(null), steps = $state(false), copied = $state('');
 
   $effect(() => {
     void api.sampleName(s.pattern).then((n) => (sample = n));
@@ -22,6 +23,7 @@
     // Notes may have been installed since the start.
     void api.info().then(use);
     void api.autostart().then((v) => (auto = v));
+    void api.extension().then((v) => (extension = v));
     void api.updatePending().then((v) => (update = v));
     const offs = [listen<{ version: string } | null>('update', (e) => (update = e.payload)), listen<number | null>('update-progress', (e) => (percent = e.payload))];
     // The user allows it in the system's settings: here it shows by itself.
@@ -49,6 +51,14 @@
     i.selectionStart = i.selectionEnd = at + v.length;
     void put({ pattern: i.value });
   }
+  async function installExtension() {
+    await act(async () => (extension = await api.extensionUnpack()));
+    steps = !problem;
+  }
+  const copy = (text: string) => act(async () => {
+    await api.copyText(text);
+    copied = text;
+  });
   async function check() {
     checked = 'checking';
     await act(async () => (update = await api.updateCheck()));
@@ -67,6 +77,10 @@
 {/snippet}
 {#snippet tick(name: Key, on: boolean, change: (v: boolean) => void, hint?: Key)}
   <label class="row"><span class="what">{t(name)}{#if hint}<small>{t(hint)}</small>{/if}</span><input type="checkbox" checked={on} onchange={(e) => change(e.currentTarget.checked)} /></label>
+{/snippet}
+
+{#snippet copyable(text: string)}
+  <span class="copyable"><code>{text}</code><button type="button" class="btn small" onclick={() => copy(text)}>{t(copied === text ? 'copied' : 'copy')}</button></span>
 {/snippet}
 
 <div class="settings">
@@ -121,6 +135,23 @@
       <span class="pattern"><input id="pattern" class="input" bind:this={pattern} value={s.pattern} onchange={(e) => put({ pattern: e.currentTarget.value })} />
         <span class="tokens"><small>{t('filenameHint')}</small>{#each tokens as [v, name] (v)}<button type="button" class="btn small" onclick={() => token(v)}>{t(name)}</button>{/each}</span></span></div>
   </section>
+
+  {#if extension}
+    <h2>{t('extension')}</h2>
+    <section class="extension">
+      <div class="row"><span class="what">{t('extensionHint')}{#if extension.ready}<small>{t('extensionReady')}</small>{/if}</span>
+        {#if !extension.ready}<button type="button" class="btn primary" onclick={installExtension}>{t('extensionInstall')}</button>
+        {:else if !steps}<button type="button" class="btn" onclick={installExtension}>{t('extensionSteps')}</button>{/if}</div>
+      {#if steps}
+        <ol>
+          <li>{t('extensionOpen')}{@render copyable('chrome://extensions')}</li>
+          <li>{t('extensionMode')}</li>
+          <li>{t('extensionLoad')}{@render copyable(extension.folder)}<small>{t(mac ? 'extensionPasteMac' : 'extensionPaste')} <button type="button" class="link" onclick={() => act(api.extensionShow)}>{t('showFile')}</button></small></li>
+        </ol>
+        <p>{t('extensionDone')}</p>
+      {/if}
+    </section>
+  {/if}
 
   <h2>{t('behaviour')}</h2>
   <section>
@@ -198,6 +229,33 @@
     font-size: inherit;
     text-decoration: underline;
     cursor: pointer;
+  }
+  ol {
+    margin: 0;
+    padding: 14px 16px 4px 38px;
+    border-top: 1px solid var(--border);
+  }
+  li {
+    padding: 0 0 12px 4px;
+  }
+  .extension p {
+    margin: 0;
+    padding: 0 16px 14px;
+  }
+  .copyable {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 6px 0;
+  }
+  code {
+    min-width: 0;
+    padding: 5px 9px;
+    border-radius: 7px;
+    background: var(--surface-2);
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+    user-select: text;
   }
   .buttons {
     display: flex;

@@ -46,6 +46,9 @@ export interface Info {
   films: string;
 }
 
+/** The Chrome extension: `ready` when it is unpacked into its folder. */
+export interface Extension { folder: string; ready: boolean }
+
 export interface Box { x: number; y: number; w: number; h: number }
 
 export interface Begin {
@@ -152,6 +155,10 @@ export const api = {
   previewClose: () => invoke<void>('preview_close'),
 
   notesPage: () => invoke<void>('notes_page'),
+
+  extension: () => invoke<Extension>('extension'),
+  extensionUnpack: () => invoke<Extension>('extension_unpack'),
+  extensionShow: () => invoke<void>('extension_show'),
 
   tabLook: () => invoke<{ edge: Edge; dragging: boolean }>('tab_look'),
   tabDragStart: () => invoke<void>('tab_drag_start'),

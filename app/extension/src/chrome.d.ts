@@ -4,6 +4,11 @@ declare namespace chrome {
   interface Event<F> { addListener(f: F): void; removeListener(f: F): void }
   const runtime: {
     getURL(path: string): string;
+    getManifest(): { version: string };
+    getContexts(filter: { contextTypes: ('TAB' | 'POPUP')[] }): Promise<unknown[]>;
+    reload(): void;
+    connect(): unknown;
+    onConnect: Event<(port: { onDisconnect: Event<() => void> }) => void>;
     sendMessage(message: unknown): Promise<any>;
     onMessage: Event<(message: any, sender: { tab?: Tab }, answer: (a: unknown) => void) => void | boolean>;
   };

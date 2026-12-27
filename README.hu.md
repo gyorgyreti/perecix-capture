@@ -13,7 +13,7 @@ GIF-be menti. Windowsra és macOS-re, Chrome-bővítménnyel. Magyarul és angol
 - `app/src-tauri` – az alkalmazás (Tauri 2): kijelölés a kimerevített képen, gyorsbillentyűk, tálcaikon, könyvtár, frissítés
 - `app/src` – a felület (Svelte + TypeScript); az `editor` mappában lévő szerkesztő ugyanaz az appban és a
   bővítményben, a videók vágója a `cutter` mappában van
-- `app/extension` – a Chrome-bővítmény
+- `app/extension` – a Chrome-bővítmény; az appban is benne van, kérésre kicsomagolja
 - [perecix-common](https://github.com/gyorgyreti/perecix-common) – ami a Perecix appokban közös (a fül a képernyő szélén, a logó, a
   színek, a frissítés, az indítás a rendszerrel), az külön tárhelyen van
 - `.github/workflows` – a GitHub ezekkel építi, próbálja ki és adja ki őket
@@ -39,12 +39,19 @@ GIF-be menti. Windowsra és macOS-re, Chrome-bővítménnyel. Magyarul és angol
 
 ### Chrome
 
-1. A **Releases** oldalról töltsd le a `perecix-capture-extension-….zip`-et, és csomagold ki egy olyan mappába, amely ott is
-   marad.
-2. Nyisd meg a `chrome://extensions` oldalt, kapcsold be a **Fejlesztői módot**, kattints a **Kicsomagolt bővítmény
-   betöltése** gombra, és válaszd ki a mappát.
+1. Az appban: **Beállítások → Chrome-bővítmény → Telepítés**. Kicsomagolja a bővítményt egy saját mappába, és megmutatja a
+   további lépéseket. Amit be kell illeszteni, azt egy gombbal kimásolhatod.
+2. A Chrome-ban nyisd meg a `chrome://extensions` oldalt, kapcsold be a **Fejlesztői módot**, és hagyd is bekapcsolva,
+   kattints a **Kicsomagolt bővítmény betöltése** gombra, és válaszd ki azt a mappát. Ezt csak te teheted meg, a Chrome
+   egyetlen programnak sem engedi.
 
-A bővítmény csak akkor lát egy lapot, amikor azon a lapon rákattintasz. Így telepítve nem frissíti magát.
+A bővítmény csak akkor lát egy lapot, amikor azon a lapon rákattintasz. Az app a frissülésekor a mappát is frissíti, a
+bővítmény pedig magától átveszi az új változatot: a menüje bezárása után, ha a szerkesztője nincs nyitva, vagy a Chrome
+következő indításakor.
+
+**Az app nélkül:** a **Releases** oldalról töltsd le a `perecix-capture-extension-….zip`-et, csomagold ki egy olyan mappába,
+amely ott is marad, és azt válaszd ki. Így nem frissíti magát. Ha erről váltasz az app mappájára, a Chrome két külön
+bővítménynek látja őket: a régiből mentsd el a képeket, amelyek kellenek, aztán távolítsd el.
 
 ### Frissítés
 
@@ -126,7 +133,7 @@ npm install
 npx tauri dev                 # futtatás
 npm run check && npm test     # a felület ellenőrzése
 npm run build && cargo test --workspace
-npm run build:extension       # a bővítmény, az app/extension/dist mappába
+npm run build:extension       # csak a bővítmény, az app/extension/dist mappába
 ```
 
 **A valódi app és a valódi bővítmény kipróbálása** (soha nem látják a képernyődet és a saját képeidet):

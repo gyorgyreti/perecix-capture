@@ -371,6 +371,15 @@ def main():
             app.until("the library again", lambda: app.js("main", click("Settings")))
             app.until("the settings", lambda: app.js("main", "!!document.querySelector('.settings')"))
             app.shot("main", "settings")
+            unpacked = folder / "data" / "Chrome extension"
+            assert not unpacked.exists()
+            app.until("the extension's button", lambda: app.js("main", "(() => { const b = document.querySelector('.extension .btn.primary'); b?.click(); return !!b; })()"))
+            app.until("the steps", lambda: app.js("main", "document.querySelectorAll('.extension li').length === 3"))
+            assert json.loads((unpacked / "manifest.json").read_text())["manifest_version"] == 3
+            assert app.js("main", "document.querySelectorAll('.extension code')[1].textContent") == str(unpacked)
+            assert all((unpacked / f).is_file() for f in ("background.js", "popup.html", "editor.html", "_locales/hu/messages.json"))
+            app.shot("main", "settings-extension")
+            check("the Chrome extension is unpacked, and the steps are shown")
             app.js("main", "[...document.querySelectorAll('label')].find((l) => l.textContent.includes('Tab at the edge')).querySelector('input').click(), 1")
             app.until("the tab is hidden", lambda: not app.visible("tab"))
             app.until("the others know", lambda: not (folder / "data" / "tabs" / "capture.json").exists())
@@ -739,13 +748,23 @@ def real():
             app.until("no countdown", lambda: not json.loads((folder / "data" / "settings.json").read_text())["video"]["count"])
             app.js("rec-bar", click("Start recording"))
             app.until("it is being recorded", lambda: "recording" in (app.js("rec-bar", "document.body.innerText") or ""), 30)
-            assert app.ask(move="rec-bar", to=[x - 60, y + 180]) is True
-            time.sleep(3)
-            place = app.ask(windows=True)["rec-bar"]
             # Over the lower right colour, which is looked at in the video.
             unit = SCALE if MAC else 1
-            left, top, wide, high = place["at"]
-            assert place["visible"] and left < (x + 300) * unit < left + wide and top < (y + 225) * unit < top + high, place
+
+            def covers():
+                place = app.ask(windows=True)["rec-bar"]
+                left, top, wide, high = place["at"]
+                return place["visible"] and left < (x + 300) * unit < left + wide and top < (y + 225) * unit < top + high
+
+            def moved():
+                # The bar may be fitted to its new text at the same moment, and that puts it elsewhere.
+                assert app.ask(move="rec-bar", to=[x - 60, y + 180]) is True
+                time.sleep(.5)
+                return covers()
+
+            app.until("the bar over the colour", moved)
+            time.sleep(3)
+            assert covers(), app.ask(windows=True)["rec-bar"]
             app.ask(start="video")
             app.until("the video's preview", lambda: videos() and app.visible("preview") and app.js("preview", click("Cut")), 30)
             app.until("the cutter", lambda: app.js("main", "document.querySelector('video')?.readyState >= 2"), 30)

@@ -10,7 +10,7 @@ export type State = { busy?: { n: number; all: number }; error?: Key };
 
 /** Chrome allows two pictures of a tab in a second. */
 const PAUSE = 520;
-let state: State = {}, cancelled = false, lastShot = 0;
+let state: State = {}, cancelled = false, lastShot = 0, used = false;
 
 const lang = navigator.language.toLowerCase().startsWith('hu') ? 'hu' : 'en';
 const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
@@ -114,6 +114,7 @@ async function work(f: () => Promise<void>) {
 export async function start(kind: Kind, given?: chrome.Tab) {
   const tab = given ?? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
   if (!tab?.id) return;
+  used = true;
   await work(async () => {
     if (kind === 'full') return long(tab, true);
     if (kind === 'visible') {
@@ -147,4 +148,15 @@ chrome.runtime.onMessage.addListener((m, sender, answer) => {
   }
 });
 chrome.commands.onCommand.addListener((command, tab) => void start(command as Kind, tab));
+
+/** The app has put a newer version into the folder Chrome has loaded this from: it is taken over when nothing is going on. */
+async function refresh() {
+  await wait(300);
+  // A picture may be under way, or the user may still be choosing a part of the page.
+  if (used || state.busy) return;
+  const there = await (await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' })).json();
+  if (there.version === chrome.runtime.getManifest().version) return;
+  if (!used && !(await chrome.runtime.getContexts({ contextTypes: ['TAB', 'POPUP'] })).length) chrome.runtime.reload();
+}
+chrome.runtime.onConnect.addListener((popup) => popup.onDisconnect.addListener(() => void refresh().catch(console.error)));
 Object.assign(globalThis, { start });

@@ -19,7 +19,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::capture::{self, Begin, Choice};
 use crate::state::{self, App, Info, View};
 use crate::film::{self, Order, Saved};
-use crate::{files, hotkeys, video, windows, NAME};
+use crate::{extension, files, hotkeys, video, windows, NAME};
 
 type Said<T> = Result<T, String>;
 
@@ -107,6 +107,24 @@ pub fn fonts() -> Vec<String> {
 pub fn notes_page(app: AppHandle) -> Said<()> {
     let lang = app.state::<App>().lang().code();
     app.opener().open_url(format!("https://perecix.hu/notes/?lang={lang}"), None::<&str>).map_err(text)
+}
+
+// ---- The Chrome extension
+
+#[tauri::command]
+pub fn extension(app: AppHandle) -> extension::Extension {
+    extension::look(&app)
+}
+
+#[tauri::command]
+pub async fn extension_unpack(app: AppHandle) -> Said<extension::Extension> {
+    extension::unpack(&extension::folder(&app)).map_err(|e| format!("{} ({e})", app.state::<App>().tr("e_extension")))?;
+    Ok(extension::look(&app))
+}
+
+#[tauri::command]
+pub async fn extension_show(app: AppHandle) -> Said<()> {
+    app.opener().reveal_item_in_dir(extension::folder(&app)).map_err(text)
 }
 
 // ---- The Mac's permission

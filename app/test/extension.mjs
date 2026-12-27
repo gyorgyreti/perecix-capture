@@ -6,12 +6,13 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const CHROME = process.env.CHROME ?? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/opt/pw-browsers/chromium', '/usr/bin/google-chrome'].find(existsSync);
 const out = process.argv[2], tmp = mkdtempSync(join(tmpdir(), 'perecix-extension-')), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 // Chrome gives `activeTab` only for a real click on the toolbar, so the tested copy may see the test pages.
-cpSync(new URL('../extension/dist', import.meta.url).pathname, join(tmp, 'extension'), { recursive: true });
+cpSync(fileURLToPath(new URL('../extension/dist', import.meta.url)), join(tmp, 'extension'), { recursive: true });
 const manifest = JSON.parse(readFileSync(join(tmp, 'extension/manifest.json'), 'utf8'));
 writeFileSync(join(tmp, 'extension/manifest.json'), JSON.stringify({ ...manifest, host_permissions: ['<all_urls>'] }));
 
@@ -45,11 +46,14 @@ chrome.stdio[4].on('data', (d) => {
       const [ok, no] = waiting.get(m.id);
       waiting.delete(m.id);
       m.error ? no(new Error(m.error.message)) : ok(m.result);
+    } else if (m.method === 'Target.detachedFromTarget') {
+      // Its page is gone, there will be no more answers.
+      for (const [i, w] of waiting) if (w[2] === m.params.sessionId) waiting.delete(i), w[1](new Error('the page has closed'));
     } else for (const h of hears) h(m);
   }
 });
 const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
-  waiting.set(++id, [ok, no]);
+  waiting.set(++id, [ok, no, sessionId, method]);
   chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0');
 });
 async function until(what, f, ms = 20_000) {
@@ -76,7 +80,35 @@ let passed = 0;
 const ok = (name) => (passed++, console.log(`ok: ${name}`));
 
 async function main() {
+  // Without developer mode Chrome turns such an extension off when it is loaded again.
+  const page = await open('chrome://extensions');
+  await run(page.s, 'chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })');
+  await send('Target.closeTarget', { targetId: page.targetId });
   const { id: extension } = await send('Extensions.loadUnpacked', { path: join(tmp, 'extension') });
+  {
+    // The app refreshes the folder while Chrome is running.
+    const version = async () => {
+      const t = (await targets()).find((q) => q.type === 'service_worker' && q.url.includes(extension));
+      if (!t) return null;
+      // While it is being loaded again it may never answer.
+      return Promise.race([attach(t.targetId).then((s) => run(s, 'chrome.runtime.getManifest().version')).catch(() => null), wait(2000)]);
+    };
+    const popup = async () => {
+      const p = await open(`chrome-extension://${extension}/popup.html`);
+      await until('the popup', () => run(p.s, 'document.querySelectorAll(".kind").length === 5'));
+      await send('Target.closeTarget', { targetId: p.targetId });
+    };
+    await until('the version', async () => (await version()) === manifest.version);
+    const e = await open(`chrome-extension://${extension}/editor.html`);
+    writeFileSync(join(tmp, 'extension/manifest.json'), JSON.stringify({ ...manifest, version: '99.0.0', host_permissions: ['<all_urls>'] }));
+    await popup();
+    await wait(1000);
+    assert.equal(await version(), manifest.version);
+    await send('Target.closeTarget', { targetId: e.targetId });
+    await popup();
+    await until('the newer version', async () => (await version()) === '99.0.0');
+    ok('a newer version in its folder is taken over, but not while the editor is open');
+  }
   const worker = await until('the background', async () => (await targets()).find((t) => t.type === 'service_worker' && t.url.includes(extension)));
   const bg = await attach(worker.targetId);
   await until('the background is ready', () => run(bg, 'typeof start === "function"'));
@@ -249,7 +281,7 @@ async function main() {
   console.log(`${passed} checks passed`);
 }
 
-const late = setTimeout(() => { console.error('too long'); chrome.kill(); process.exit(1); }, 90_000);
+const late = setTimeout(() => { console.error('too long, after', passed, 'checks; no answer to:', [...waiting.values()].map((w) => w[3]).join() || '-'); chrome.kill(); process.exit(1); }, 90_000);
 try {
   await main();
 } catch (e) {
