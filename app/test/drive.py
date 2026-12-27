@@ -392,6 +392,8 @@ def main():
             # As it is after installing: the picture is made when the button is released, and the editor opens.
             app.js("main", "(() => { const s = [...document.querySelectorAll('select')].find((s) => s.value === 'preview'); s.value = 'editor'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()")
             app.js("main", "[...document.querySelectorAll('label')].find((l) => l.textContent.includes('Finish as soon as')).querySelector('input').click(), 1")
+            # Reading the file at once could keep Windows from putting the new one in its place.
+            time.sleep(1)
             app.until("they are saved", lambda: (lambda s: s["after"] == "editor" and s["quick"])(json.loads(settings.read_text())))
             before = len(saved())
             # The preview of an earlier one may still be there.
@@ -572,10 +574,42 @@ def film():
             app.js("main", "document.querySelector('.play').click(), 1")
             end = app.until("it is played to its end", lambda: (lambda t: t if app.js("main", "document.querySelector('video').paused") else None)(app.js("main", "document.querySelector('video').currentTime")), 20)
             assert end > one[1] / 30, end
-            app.js("main", press("Home")), app.js("main", press("k"))
+            check("it plays over the cut to the end")
+
+            key("Home"), shift("ArrowRight"), key("d")
+            app.until("the tools", lambda: app.js("main", "!!document.querySelector('.over.draws .stage')"))
+            over = """(() => {
+              const s = document.querySelector('.over .stage'), r = document.querySelector('video').getBoundingClientRect(), at = (type, x, y) => s.dispatchEvent(new PointerEvent(type, { clientX: r.left + r.width * x, clientY: r.top + r.height * y, button: 0, pointerId: 1, bubbles: true }));
+              s.setPointerCapture = () => {};
+              at('pointerdown', %s, %s); at('pointermove', %s, %s); at('pointerup', %s, %s);
+              return true;
+            })()"""
+            put = lambda a, b: app.js("main", over % (*a, *b, *b))
+            draws = lambda n: app.until(f"{n} drawings are saved", lambda: (lambda d: d if len(d) == n else None)(doc()["draws"]))
+            there("main", "Cover"), put((.1, .1), (.4, .4))
+            pictures_in = draws(1)[0]["at"][1]
+            there("main", "Frame"), put((.5, .5), (.9, .9))
+            cover, frame = draws(2)
+            assert cover["s"]["k"] == "cover" and cover["at"][0] == 0 and frame["s"]["k"] == "rect" and frame["at"] == [30, min(pictures_in, frame["at"][1])], (cover, frame)
+            app.shot("main", "cutter-drawing")
+            app.js("main", """(() => {
+              const b = document.querySelectorAll('.strips button')[1], r = b.getBoundingClientRect(), at = (type, x) => b.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: r.top + 9, button: 0, pointerId: 1, bubbles: true }));
+              b.setPointerCapture = () => {};
+              at('pointerdown', r.right - 2); at('pointermove', r.right - r.width * .2); at('pointerup', r.right - r.width * .2);
+              return true;
+            })()""")
+            shorter = app.until("its strip is shorter", lambda: (lambda at: at if at[1] < frame["at"][1] else None)(doc()["draws"][1]["at"]))
+            assert shorter[0] == 30 and shorter[1] > 40, shorter
+            check("drawn on, and the strip of a drawing sets when it is seen")
+
+            key("Escape"), key("Escape"), key("Escape")
+            app.until("the tools are away", lambda: not app.js("main", "!!document.querySelector('.over.draws')"))
+            key("Home"), key("k")
             app.until("the frame", lambda: "Frame saved" in words("main") and len(saved()) == 2)
             app.shot("main", "cutter-frame")
-            check("it plays over the cut to the end, and a frame becomes a picture")
+            with zipfile.ZipFile(next(p for p in saved() if p.with_suffix(".mp4") != film)) as z:
+                assert [s["k"] for s in json.loads(z.read("doc.json"))["shapes"]] == ["cover"]
+            check("a frame becomes a picture, with what is drawn on it")
 
             app.js("main", click("Save"))
             app.until("the panel", lambda: app.js("main", "!!document.querySelector('section .go')"))
@@ -583,6 +617,26 @@ def film():
             app.js("main", "document.querySelector('section .go').click(), 1")
             app.until("the cut video", lambda: len(list(videos.glob("*.mp4"))) == 2 and "Another folder" not in words("main") and "Folder" in words("main"), 60)
             app.shot("main", "cutter-saved")
+            # The saved one is looked at by the app itself, as if it were a recording.
+            made = next(v for v in videos.glob("*.mp4") if v != whole)
+            trial = film.with_name("trial.pcapture")
+            trial.write_bytes(film.with_suffix(".pcapture").read_bytes()), trial.with_suffix(".mp4").write_bytes(made.read_bytes())
+            before = set(saved())
+            def colors(n):
+                app.js("main", """window.seen = null, (async () => {
+                  const ask = window.__TAURI_INTERNALS__.invoke, item = await ask('film_picture', { id: %s, n: %d }), b = await createImageBitmap(new Blob([await ask('item_asset', { id: item.id, name: 'base' })]));
+                  const c = document.createElement('canvas'), g = c.getContext('2d'); [c.width, c.height] = [b.width, b.height]; g.drawImage(b, 0, 0);
+                  const at = (x, y) => [...g.getImageData(Math.round(x * c.width), Math.round(y * c.height), 1, 1).data.slice(0, 3)];
+                  window.seen = [at(.25, .25), at(.7, .5), at(.7, .7)];
+                })().catch((e) => (window.seen = String(e))), 1""" % (json.dumps(f"{trial.parent.name}/{trial.name}"), n))
+                return app.until("its colours", lambda: app.js("main", "window.seen"))
+            first, later = colors(5), colors(33)
+            dark, red = lambda c: max(c) < 60, lambda c: c[0] > c[1] + 60 and c[0] > c[2] + 60
+            assert dark(first[0]) and dark(later[0]) and not red(first[1]) and red(later[1]) and min(later[2]) > 180, (first, later)
+            assert film.read_bytes() == whole.read_bytes(), "the recording was changed"
+            for p in {*saved()} - before | {trial, trial.with_suffix(".mp4")}:
+                p.unlink()
+            check("the drawings are on the saved video when they should be, and the recording is as it was")
             there("main", "Done")
             app.js("main", click("Save")), there("main", "GIF")
             app.until("GIF is chosen", lambda: json.loads(settings.read_text())["film"]["gif"])

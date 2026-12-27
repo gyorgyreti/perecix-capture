@@ -1,11 +1,14 @@
 // What is cut out of a video. Everything is counted in pictures (30 in a second), so a cut is exactly where it was put. A
 // part is [its first picture, the one after its last].
 import type { Part } from '../lib/api';
+import { readDraws, type Drawn } from './draws';
 
 export interface Cuts {
   cuts: Part[];
   /** Where it was split, without taking anything out. */
   splits: number[];
+  /** What is drawn on it, the lowest first. */
+  draws: Drawn[];
 }
 
 /** The finished video is at least this long. */
@@ -48,7 +51,7 @@ export function ends(cuts: Part[], all: number): Part {
 /** `null` if hardly anything would stay. */
 export function take(c: Cuts, part: Part, all: number): Cuts | null {
   const cuts = merged([...c.cuts, part], all);
-  return all - length(cuts) < LEAST ? null : { cuts, splits: c.splits.filter((s) => s < part[0] || s > part[1]) };
+  return all - length(cuts) < LEAST ? null : { ...c, cuts, splits: c.splits.filter((s) => s < part[0] || s > part[1]) };
 }
 
 /** The beginning or the end moved to `t`. The cuts it goes over become one with it, and come back if it is taken back. */
@@ -92,5 +95,6 @@ export function readCuts(doc: unknown, all: number): Cuts {
   const d = (doc ?? {}) as Partial<Cuts>, whole = (n: unknown): n is number => Number.isFinite(n);
   const cuts = merged((Array.isArray(d.cuts) ? d.cuts : []).filter((c) => Array.isArray(c) && whole(c[0]) && whole(c[1])), all);
   const splits = (Array.isArray(d.splits) ? d.splits : []).filter((s) => whole(s) && s > 0 && s < all && cutAt(cuts, s) < 0);
-  return all - length(cuts) < LEAST ? { cuts: [], splits: [] } : { cuts, splits };
+  const draws = readDraws(d.draws, all);
+  return all - length(cuts) < LEAST ? { cuts: [], splits: [], draws } : { cuts, splits, draws };
 }

@@ -114,6 +114,8 @@
     box!.setPointerCapture(e.pointerId);
     grab = { kind, x, at: timeAt(x), base: f.c, now: f.t, cut: f.cut, sel: f.sel, moved: false };
     if (kind === 'seek') f.go(timeAt(x), true);
+    // Only one thing is selected at a time.
+    else f.pen.sel = null;
   }
   function move(e: PointerEvent) {
     if (!grab) {

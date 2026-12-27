@@ -5,11 +5,11 @@
   import { t } from '../lib/ui.svelte';
   import { moveShape } from './doc';
   import type { Host, Item } from './host';
-  import Roll from './Roll.svelte';
-  import Side from './Side.svelte';
+  import Panel from './Panel.svelte';
   import Stage, { type Dragged } from './Stage.svelte';
   import { Editor, type Tool } from './state.svelte';
   import Strip from './Strip.svelte';
+  import Tools from './Tools.svelte';
 
   let { host, id, ready }: { host: Host; id: string | null; ready?: (ed: Editor) => void } = $props();
   // svelte-ignore state_referenced_locally
@@ -89,15 +89,6 @@
     }
   }
 
-  /** Something was set in the side panel while a text is written: the writing goes on, unless another field is being used. */
-  function settled() {
-    if (!ed.setting) return;
-    setTimeout(() => {
-      ed.setting = false;
-      if (ed.writing && !document.activeElement?.matches('input:not([type=range]), textarea')) stage?.goOn();
-    });
-  }
-
   async function paste(e: ClipboardEvent) {
     if (inField(e) || host.readClipboard) return;
     e.preventDefault();
@@ -145,7 +136,6 @@
 
 <svelte:window
   onkeydown={keydown} onkeyup={(e) => e.key === ' ' && (panKey = false)} onpaste={paste}
-  onpointerup={settled} onpointercancel={settled}
   onpointerdown={(e) => menu && !menuBox?.contains(e.target as Node) && (menu = false)}
 />
 
@@ -169,12 +159,7 @@
     </div>
   </header>
   <div class="body">
-    <Roll><div class="tools" role="toolbar" aria-label={t('tools')} aria-orientation="vertical">
-      {#each groups as g, i (i)}
-        {#if i}<hr />{/if}
-        {#each g as k (k)}<button type="button" aria-pressed={ed.tool === k} disabled={!ed.doc} onclick={() => ed.pick(k)}><Icon name={k} size={18} />{t(k)}</button>{/each}
-      {/each}
-    </div></Roll>
+    <Tools {ed} {groups} />
     <div class="middle">
       <main>
         <Stage bind:this={stage} {ed} {dragged} {panKey} />
@@ -190,10 +175,7 @@
       </main>
       <Strip {ed} onmove={(item, x, y) => place(x, y, host.thumb(item), item)} ondrop={dropItem} choose={() => files?.click()} />
     </div>
-    <Roll><aside aria-label={t('toolSettings')} onpointerdown={() => (ed.setting = !!ed.writing)}
-      onfocusout={(e) => ed.setting || !ed.writing || (e.relatedTarget as Element | null)?.closest('aside, .stage textarea') || ed.stopWriting()}>
-      {#if ed.doc}<Side {ed} write={(s) => stage?.write(s)} />{/if}
-    </aside></Roll>
+    <Panel {ed} {stage} />
   </div>
   <input bind:this={files} type="file" accept="image/*" hidden onchange={chosen} />
   {#if dragged?.label}<img class="ghost" src={dragged.label} alt="" style="left: {dragged.x + 10}px; top: {dragged.y + 10}px" />{/if}
@@ -286,60 +268,6 @@
     min-height: 0;
     display: flex;
   }
-  .tools {
-    width: 92px;
-    min-height: 100%;
-    padding: 8px 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 1px;
-    border-right: 1px solid var(--border);
-    background: var(--surface);
-  }
-  .tools button {
-    width: 78px;
-    height: 42px;
-    flex: none;
-    padding: 0;
-    border: 0;
-    border-radius: 9px;
-    background: transparent;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1px;
-    font-size: 11.5px;
-    line-height: 1.2;
-  }
-  /* On a lower window everything still fits; on an even lower one it can be scrolled, and Roll shows that. */
-  @media (max-height: 840px) {
-    .tools button {
-      height: 36px;
-      font-size: 11px;
-    }
-    .tools {
-      padding: 4px 0;
-    }
-  }
-  .tools button:hover:enabled {
-    background: var(--surface-2);
-  }
-  .tools button:disabled {
-    opacity: 0.45;
-    cursor: default;
-  }
-  .tools button[aria-pressed='true'] {
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-  }
-  hr {
-    width: 44px;
-    margin: 3px 0;
-    border: 0;
-    border-top: 1px solid var(--border);
-  }
   .middle {
     flex: 1;
     min-width: 0;
@@ -351,16 +279,6 @@
     flex: 1;
     min-height: 0;
     display: flex;
-  }
-  aside {
-    width: 236px;
-    min-height: 100%;
-    padding: 18px 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    border-left: 1px solid var(--border);
-    background: var(--surface);
   }
   .zoom {
     position: absolute;

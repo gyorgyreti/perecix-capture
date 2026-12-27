@@ -1,8 +1,10 @@
-// What is open in the cutter: the cuts, what is selected, the player and the part of the time line that is seen.
+// What is open in the cutter: the cuts and the drawings, what is selected, the player and the part of the time line that is seen.
 // Everything is counted in pictures.
 import { api, type AppItem, type FilmDoc, type Part } from '../lib/api';
 import { FPS } from '../lib/time';
 import { cutAt, ends, kept, length, moved, piece, readCuts, split, take, trimmed, type Cuts } from './cuts';
+import { blank, shifted, stretched } from './draws';
+import { Pen } from './pen.svelte';
 
 /** At the largest zoom this many pictures are seen. */
 const CLOSEST = FPS;
@@ -12,7 +14,7 @@ const AROUND = 2 * FPS;
 export class Film {
   item: AppItem;
   all: number;
-  c = $state.raw<Cuts>({ cuts: [], splits: [] });
+  c = $state.raw<Cuts>({ cuts: [], splits: [], draws: [] });
   /** The picture that is seen. */
   t = $state(0);
   sel = $state.raw<Part | null>(null);
@@ -27,6 +29,8 @@ export class Film {
   past = $state.raw<Cuts[]>([]);
   next = $state.raw<Cuts[]>([]);
   player: HTMLVideoElement | null = null;
+  /** What draws on it. */
+  readonly pen: Pen;
   #zoom = 1;
   /** Playing stops here, and `whole`: it does not jump over the cuts. */
   #stop: number | null = null;
@@ -34,6 +38,8 @@ export class Film {
   #frame = 0;
   #timer = 0;
   #unsaved = false;
+  #tag = '';
+  #time = 0;
 
   constructor(item: AppItem, doc: FilmDoc) {
     this.item = item;
@@ -41,6 +47,16 @@ export class Film {
     this.#zoom = doc?.zoom ?? 1;
     this.c = readCuts(doc, this.all);
     this.t = this.ends[0];
+    this.pen = new Pen(this, this.unit);
+    this.pen.follow();
+  }
+
+  /**
+   * What a line and a letter are measured in: how many pixels of it one point of the screen is, but more on a large one. A
+   * video is seen smaller than the screen it was made of, and what is drawn on it still has to be read.
+   */
+  get unit() {
+    return Math.max(this.#zoom || 1, Math.min(this.item.w / 1280, this.item.h / 720));
   }
 
   ends = $derived.by(() => ends(this.c.cuts, this.all));
@@ -53,10 +69,15 @@ export class Film {
 
   // ---- Changes
 
-  /** A change that can be undone. `before`: what it was, if it has been changing while something was dragged. */
-  keep(next: Cuts | null, before = this.c) {
+  /**
+   * A change that can be undone. `before`: what it was, if it has been changing while something was dragged. One with the
+   * same `tag` soon after the last is the same step (typing, a slider).
+   */
+  keep(next: Cuts | null, before = this.c, tag = '') {
     if (!next) return false;
-    this.past = [...this.past.slice(-199), before];
+    const now = Date.now();
+    if (!tag || tag !== this.#tag || now - this.#time > 1200) this.past = [...this.past.slice(-199), before];
+    [this.#tag, this.#time] = [tag, now];
     this.next = [];
     this.c = next;
     this.#store();
@@ -72,25 +93,37 @@ export class Film {
     if (!this.#unsaved) return;
     this.#unsaved = false;
     try {
-      await api.filmStore(this.item.id, { v: 1, zoom: this.#zoom, cuts: this.c.cuts, splits: this.c.splits });
+      await api.filmStore(this.item.id, { v: 1, zoom: this.#zoom, ...this.c });
       this.saved = true;
     } catch (e) {
       console.error(e);
       this.#unsaved = true;
     }
   }
+  /** Steps with a text that has nothing in it yet are not kept, neither one that changed nothing. */
+  forget() {
+    const past = this.past.filter((c) => !blank(c.draws)), { c } = this, last: Cuts | undefined = past[past.length - 1];
+    if (last && last.cuts === c.cuts && last.splits === c.splits && last.draws.length === c.draws.length && last.draws.every((d, i) => d === c.draws[i])) past.pop();
+    this.past = past;
+    this.#tag = '';
+  }
   undo() {
+    this.pen.stopWriting();
     const c: Cuts | undefined = this.past[this.past.length - 1];
     if (!c) return;
     [this.past, this.next, this.c] = [this.past.slice(0, -1), [...this.next, this.c], c];
-    this.clear();
-    this.#store();
+    this.#turned();
   }
   redo() {
     const c: Cuts | undefined = this.next[this.next.length - 1];
     if (!c) return;
     [this.next, this.past, this.c] = [this.next.slice(0, -1), [...this.past, this.c], c];
+    this.#turned();
+  }
+  #turned() {
+    this.#tag = '';
     this.clear();
+    this.pen.follow();
     this.#store();
   }
   clear() {
@@ -113,15 +146,17 @@ export class Film {
     if (this.keep(split(this.c, this.t, this.all))) this.clear();
   }
   restore() {
-    if (this.c.cuts.length || this.c.splits.length) this.keep({ cuts: [], splits: [] });
+    if (this.c.cuts.length || this.c.splits.length || this.c.draws.length) this.keep({ cuts: [], splits: [], draws: [] });
     this.clear();
   }
   pick(t: number) {
     this.picked = cutAt(this.c.cuts, t);
     this.sel = this.picked < 0 ? piece(this.c, t, this.all) : null;
   }
+  /** The beginning or the end of what is selected is the picture that is seen; that of a drawing, if one is selected. */
   mark(side: 'start' | 'end') {
-    const { t, sel } = this;
+    const { t, sel } = this, drawn = !sel && this.pen.drawn;
+    if (drawn) return void this.keep({ ...this.c, draws: stretched(this.c.draws, drawn.s.id, side === 'start' ? 0 : 1, side === 'start' ? t : t + 1, this.all) });
     this.picked = -1;
     if (side === 'start') this.sel = [t, sel && sel[1] > t ? sel[1] : Math.min(this.all, t + FPS)];
     // The picture that is seen is the last one selected.
@@ -140,6 +175,12 @@ export class Film {
     this.sel = null;
     this.picked = cutAt(r.cuts, side ? r.at - 1 : r.at);
     this.go(side ? r.at : r.at - 1);
+  }
+  /** An end of a drawing's time is dragged (0 or 1), or all of it by `t`; `stops` and `near`: where it is held. */
+  retime(from: Cuts, id: string, how: 0 | 1 | 'whole', t: number, stops: number[] = [], near = 0) {
+    this.c = { ...this.c, draws: how === 'whole' ? shifted(from.draws, id, t, this.all, stops, near) : stretched(from.draws, id, how, t, this.all) };
+    const [a, b] = this.c.draws.find((d) => d.s.id === id)!.at;
+    this.go(how === 1 ? b - 1 : how === 0 ? a : Math.max(a, Math.min(b - 1, this.t)));
   }
 
   // ---- The player

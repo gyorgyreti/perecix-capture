@@ -20,7 +20,8 @@
   import type { Drawing, Editor } from './state.svelte';
   import { cornersOf, fontOf, fromBox, inkOn, isText, LINE_HEIGHT, textBox } from './text';
 
-  let { ed, dragged = null, panKey = false }: { ed: Editor; dragged?: Dragged | null; panKey?: boolean } = $props();
+  /** `film`: it lies over the player of a video, at the same place and size, and can't be zoomed. */
+  let { ed, dragged = null, panKey = false, film = false }: { ed: Editor; dragged?: Dragged | null; panKey?: boolean; film?: boolean } = $props();
 
   let box = $state<HTMLDivElement>(), sheet = $state<HTMLCanvasElement>(), area = $state<HTMLTextAreaElement>();
   let W = $state(0), H = $state(0), dpr = $state(devicePixelRatio || 1);
@@ -32,7 +33,9 @@
 
   const l = $derived(ed.doc ? layout(ed.doc) : null);
   const one = $derived(1 / (ed.doc?.unit ?? 1));
-  const fit = $derived(l ? Math.max(0.01, Math.min((W - 48) / l.outW, (H - 48) / l.outH, one)) : 1);
+  /** The space around it, both sides together; around a video it is the padding of the cutter's `main`. */
+  const away = $derived(film ? 36 : 48);
+  const fit = $derived(l ? Math.max(0.01, Math.min((W - away) / l.outW, (H - away) / l.outH, film ? 1 : one)) : 1);
   /** While something is dragged the picture may grow: this point of it stays at this place of the screen, at the same size. */
   let held = $state.raw<{ z: number; p: Point; s: Point } | null>(null);
   const z = $derived(held?.z ?? zoom ?? fit);
@@ -62,6 +65,8 @@
 
   $effect(() => {
     if (!box) return;
+    // Known at once: until then a place in the window can't be told from one on the picture.
+    [W, H] = [box.clientWidth, box.clientHeight];
     const o = new ResizeObserver(([e]) => {
       W = e.contentRect.width;
       H = e.contentRect.height;
@@ -73,6 +78,7 @@
 
   let frame = 0;
   $effect(() => {
+    ed.beat;
     const doc = ed.doc, look = { scale: z * dpr, x: -at[0] / z, y: -at[1] / z }, w = Math.round(W * dpr), h = Math.round(H * dpr), lay = l;
     cancelAnimationFrame(frame);
     if (!sheet || !doc || !lay || !w || !h) return;
@@ -85,7 +91,7 @@
       const ctx = c.getContext('2d')!;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      squares(ctx, [-look.x * look.scale, -look.y * look.scale, lay.outW * look.scale, lay.outH * look.scale]);
+      if (!film) squares(ctx, [-look.x * look.scale, -look.y * look.scale, lay.outW * look.scale, lay.outH * look.scale]);
       render(ctx, doc, assets, look, lay);
     });
   });
@@ -149,7 +155,7 @@
   export const percent = () => Math.round((z / one) * 100);
 
   function wheel(e: WheelEvent) {
-    if (!l) return;
+    if (!l || film) return;
     e.preventDefault();
     const lines = e.deltaMode === 1 ? 16 : 1;
     if (e.ctrlKey || e.metaKey) return setZoom(z * Math.exp(-e.deltaY * lines * 0.004), e);
@@ -214,13 +220,13 @@
   }
 
   function down(e: PointerEvent) {
-    if (!ed.doc || !l || (e.button !== 0 && e.button !== 1)) return;
+    if (!ed.doc || !l || !W || (e.button !== 0 && e.button !== 1)) return;
     e.preventDefault();
     const wasWriting = ed.writing;
     if (wasWriting) ed.stopWriting();
     box!.setPointerCapture(e.pointerId);
     if (e.button === 1 || panKey) {
-      drag = { kind: 'pan', x: e.clientX, y: e.clientY };
+      if (!film) drag = { kind: 'pan', x: e.clientX, y: e.clientY };
       return;
     }
     const doc = ed.doc, tool = ed.tool, h = handleAt(e);
@@ -262,7 +268,7 @@
     }
     ed.sel = null;
     if (free) {
-      drag = { kind: 'pan', x: e.clientX, y: e.clientY };
+      if (!film) drag = { kind: 'pan', x: e.clientX, y: e.clientY };
       return;
     }
     // The click that ends a text does not begin a new one.
@@ -446,7 +452,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="stage" bind:this={box} style="cursor: {cursor}" role="application" aria-label={t('editedPicture')}
+  class={["stage", film && "film"]} bind:this={box} style="cursor: {cursor}" role="application" aria-label={t('editedPicture')}
   onpointerdown={down} onpointermove={onmove} onpointerup={up} onpointercancel={cancel} ondblclick={twice} onwheel={wheel}
 >
   <canvas bind:this={sheet} style="width: {W}px; height: {H}px"></canvas>
@@ -525,6 +531,12 @@
   canvas {
     /* So that a white picture's edge is seen on the light background. */
     filter: drop-shadow(0 0 1px rgba(20, 20, 20, 0.35));
+  }
+  .film {
+    background: none;
+  }
+  .film canvas {
+    filter: none;
   }
   svg {
     pointer-events: none;

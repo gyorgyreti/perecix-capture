@@ -12,7 +12,7 @@ GIF-be menti. Windowsra és macOS-re, Chrome-bővítménnyel. Magyarul és angol
   AVFoundation, Windowson Windows.Graphics.Capture, WASAPI és Media Foundation), és a GIF készítése
 - `app/src-tauri` – az alkalmazás (Tauri 2): kijelölés a kimerevített képen, gyorsbillentyűk, tálcaikon, könyvtár, frissítés
 - `app/src` – a felület (Svelte + TypeScript); az `editor` mappában lévő szerkesztő ugyanaz az appban és a
-  bővítményben, a videók vágója a `cutter` mappában van
+  bővítményben, a videók vágója a `cutter` mappában van, és ugyanezzel a szerkesztővel rajzol rájuk
 - `app/extension` – a Chrome-bővítmény; az appban is benne van, kérésre kicsomagolja
 - [perecix-common](https://github.com/gyorgyreti/perecix-common) – ami a Perecix appokban közös (a fül a képernyő szélén, a főablak és a beállítások elemei, a logó, a
   színek, a frissítés, az indítás a rendszerrel), az külön tárhelyen van
@@ -105,20 +105,25 @@ A **Beállítások → Gyorsbillentyűk** résznél mást is választhatsz, vagy
 - **A vágóban** húzd végig az egeret a képkockákon, és vedd ki a kijelölt részt. A sárga
   kijelölést a közepénél fogva arrébb húzhatod, a két szélénél fogva átméretezheted. A zöld fogók az elejét és a végét vágják le.
   Ami kikerült, csíkosan ott marad: kattints rá, és rakd vissza. Az eredeti felvétel sosem változik.
+- **Rajzolás a videóra:** nyomd meg a Rajzolás gombot, válassz a képszerkesztő eszközei közül (nyíl, keret, szöveg, lépés,
+  kitakarás és a többi), és rajzolj a megállított videóra. Minden rajznak van egy sávja az idővonal alatt: a széleit húzva
+  állítod be, mettől meddig látszik, a közepénél fogva arrébb húzhatod. Az új rajz öt másodpercig látszik, a kitakarás végig a
+  videón; a kitakarás nem követi azt, ami mozog. A rajzok mentéskor kerülnek a videóra, és bármikor átírhatók.
 - **Mentés:** MP4 vagy GIF, eredeti vagy kisebb méretben, az egész vagy csak a kijelölt rész, a választott mappába
   (`Videók/Perecix Capture`, Macen `Filmek/Perecix Capture`). Meglévő fájlt sosem ír felül.
-- **A könyvtárban** egy videó két azonos nevű fájl: a felvétel (`.mp4`) és a vágásai (`.pcapture`). A felvételben az is benne
-  van, amit kivágtál, ezért másnak a mentett videót küldd.
+- **A könyvtárban** egy videó két azonos nevű fájl: a felvétel (`.mp4`), valamint a vágásai és a rajzai (`.pcapture`). A felvételben
+  az is benne van, amit kivágtál vagy kitakartál, ezért másnak a mentett videót küldd.
 
 | A vágóban | |
 |---|---|
 | Szóköz | lejátszás, megállítás |
 | ← → | egy képkocka; Shifttel egy másodperc |
 | Home, End | a kész videó eleje és vége |
-| I, O | a kijelölés eleje és vége |
-| Delete | kiveszi a kijelölést, vagy visszarakja a kiválasztott részt |
+| I, O | a kijelölés vagy a kiválasztott rajz eleje és vége |
+| Delete | kiveszi a kijelölést, visszarakja a kiválasztott részt, vagy törli a kiválasztott rajzot |
 | S | vágás itt |
-| K | a képkocka mentése képként |
+| D | rajzolás a videóra, és vissza; az Esc is visszavisz |
+| K | a képkocka mentése képként, a rajzokkal együtt |
 | + − 0 | nagyítás; Ctrl (Cmd) és görgő is |
 | Ctrl+Z, Ctrl+Shift+Z | visszavonás, mégis |
 | Ctrl+S | mentés |

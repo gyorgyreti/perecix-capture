@@ -1,8 +1,9 @@
-//! Making a new video of the parts that are kept.
+//! Making a new video of the parts that are kept, with what was drawn on them.
 
 use std::path::Path;
 
-use crate::pixels::put;
+use crate::paint::{Over, Painter};
+use crate::pixels::{put, Shot};
 use crate::track::Sample;
 use crate::{gif, pixels, system, Said, Trouble, FPS, PER_PICTURE};
 
@@ -21,6 +22,8 @@ pub struct Export {
     /// At most this wide.
     pub width: Option<u32>,
     pub sound: bool,
+    /// What is drawn on it, the lowest first.
+    pub over: Vec<Over>,
 }
 
 /// What remains of a recording after the cuts; `only`: just from this part of it.
@@ -93,7 +96,8 @@ fn write(from: &Path, e: &Export, to: &Path, progress: &mut dyn FnMut(f64) -> bo
     }
     let k = e.width.map_or(1.0, |w| (f64::from(w) / f64::from(info.w)).min(1.0));
     let sound = e.sound && info.sound && !e.gif;
-    if !e.gif && k == 1.0 && sound == info.sound && e.keep == [(0, info.pictures)] {
+    let mut painter = Painter::new(&e.over, &e.keep, info.w, info.h)?;
+    if painter.is_none() && !e.gif && k == 1.0 && sound == info.sound && e.keep == [(0, info.pictures)] {
         // Nothing has to be changed.
         std::fs::copy(from, to)?;
         progress(1.0);
@@ -104,6 +108,17 @@ fn write(from: &Path, e: &Export, to: &Path, progress: &mut dyn FnMut(f64) -> bo
     enum Out {
         Mp4(system::Writer),
         Gif(Box<gif::Gif>),
+    }
+    impl Out {
+        fn draw(&mut self, shot: &Shot) -> Said<()> {
+            match self {
+                Out::Mp4(w) => w.draw(&mut |sheet| put(shot, sheet)),
+                Out::Gif(g) => {
+                    g.draw(&mut |sheet| put(shot, sheet));
+                    Ok(())
+                }
+            }
+        }
     }
     let mut out = if e.gif {
         Out::Gif(Box::new(gif::Gif::create(to, w, h)?))
@@ -133,13 +148,10 @@ fn write(from: &Path, e: &Export, to: &Path, progress: &mut dyn FnMut(f64) -> bo
                     have = Some(number);
                     // If the wanted one is missing, the one before it stays, unless it is the first.
                     if number >= want.saturating_sub(GIF_EVERY) {
-                        bad = match &mut out {
-                            Out::Mp4(w) => w.draw(&mut |sheet| put(shot, sheet)).err(),
-                            Out::Gif(g) if used => {
-                                g.draw(&mut |sheet| put(shot, sheet));
-                                None
-                            }
-                            Out::Gif(_) => None,
+                        bad = match &mut painter {
+                            Some(p) => p.see(number, shot).err(),
+                            None if used => out.draw(shot).err(),
+                            None => None,
                         };
                     }
                 })?;
@@ -148,6 +160,12 @@ fn write(from: &Path, e: &Export, to: &Path, progress: &mut dyn FnMut(f64) -> bo
                 }
                 if !more {
                     break;
+                }
+            }
+            // By the place in the recording, not by the picture that is there: a drawing begins on time even if one is missing.
+            if let (Some(p), true) = (&mut painter, used) {
+                if let Some(shot) = p.paint(want)? {
+                    out.draw(&shot)?;
                 }
             }
             match &mut out {
