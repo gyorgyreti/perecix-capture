@@ -46,11 +46,14 @@ chrome.stdio[4].on('data', (d) => {
       const [ok, no] = waiting.get(m.id);
       waiting.delete(m.id);
       m.error ? no(new Error(m.error.message)) : ok(m.result);
+    } else if (m.method === 'Target.detachedFromTarget') {
+      // Its page is gone, there will be no more answers.
+      for (const [i, w] of waiting) if (w[2] === m.params.sessionId) waiting.delete(i), w[1](new Error('the page has closed'));
     } else for (const h of hears) h(m);
   }
 });
 const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
-  waiting.set(++id, [ok, no]);
+  waiting.set(++id, [ok, no, sessionId, method]);
   chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0');
 });
 async function until(what, f, ms = 20_000) {
@@ -86,7 +89,9 @@ async function main() {
     // The app refreshes the folder while Chrome is running.
     const version = async () => {
       const t = (await targets()).find((q) => q.type === 'service_worker' && q.url.includes(extension));
-      return t && run(await attach(t.targetId), 'chrome.runtime.getManifest().version').catch(() => null);
+      if (!t) return null;
+      // While it is being loaded again it may never answer.
+      return Promise.race([attach(t.targetId).then((s) => run(s, 'chrome.runtime.getManifest().version')).catch(() => null), wait(2000)]);
     };
     const popup = async () => {
       const p = await open(`chrome-extension://${extension}/popup.html`);
@@ -276,7 +281,7 @@ async function main() {
   console.log(`${passed} checks passed`);
 }
 
-const late = setTimeout(() => { console.error('too long'); chrome.kill(); process.exit(1); }, 90_000);
+const late = setTimeout(() => { console.error('too long, after', passed, 'checks; no answer to:', [...waiting.values()].map((w) => w[3]).join() || '-'); chrome.kill(); process.exit(1); }, 90_000);
 try {
   await main();
 } catch (e) {

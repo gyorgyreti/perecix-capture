@@ -748,13 +748,23 @@ def real():
             app.until("no countdown", lambda: not json.loads((folder / "data" / "settings.json").read_text())["video"]["count"])
             app.js("rec-bar", click("Start recording"))
             app.until("it is being recorded", lambda: "recording" in (app.js("rec-bar", "document.body.innerText") or ""), 30)
-            assert app.ask(move="rec-bar", to=[x - 60, y + 180]) is True
-            time.sleep(3)
-            place = app.ask(windows=True)["rec-bar"]
             # Over the lower right colour, which is looked at in the video.
             unit = SCALE if MAC else 1
-            left, top, wide, high = place["at"]
-            assert place["visible"] and left < (x + 300) * unit < left + wide and top < (y + 225) * unit < top + high, place
+
+            def covers():
+                place = app.ask(windows=True)["rec-bar"]
+                left, top, wide, high = place["at"]
+                return place["visible"] and left < (x + 300) * unit < left + wide and top < (y + 225) * unit < top + high
+
+            def moved():
+                # The bar may be fitted to its new text at the same moment, and that puts it elsewhere.
+                assert app.ask(move="rec-bar", to=[x - 60, y + 180]) is True
+                time.sleep(.5)
+                return covers()
+
+            app.until("the bar over the colour", moved)
+            time.sleep(3)
+            assert covers(), app.ask(windows=True)["rec-bar"]
             app.ask(start="video")
             app.until("the video's preview", lambda: videos() and app.visible("preview") and app.js("preview", click("Cut")), 30)
             app.until("the cutter", lambda: app.js("main", "document.querySelector('video')?.readyState >= 2"), 30)
