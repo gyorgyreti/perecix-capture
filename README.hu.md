@@ -67,15 +67,15 @@ Az app a tálcán ül (Macen a menüsorban).
 
 A **Beállítások → Gyorsbillentyűk** résznél mást is választhatsz, vagy kikapcsolhatod őket.
 
-- **Kijelölés közben** a képernyő ki van merevítve. A nyilak képpontonként mozgatják a kijelölést, Shifttel a méretét
-  állítják; az Enter elkészíti, az Esc megszakítja.
+- **Kijelölés közben** a képernyő ki van merevítve. A kép elkészül, amint elengeded az egérgombot; az Esc megszakítja. Ha a
+  beállításokban kikapcsolod **A kijelölés után rögtön kész** sort, a kijelölés még igazítható: a nyilak képpontonként
+  mozgatják, Shifttel tízesével, Alttal a méretét állítják, az Enter pedig elkészíti.
 - **A fül** a képernyő szélén ugyanezeket kínálja, ha ráviszed az egeret, és onnan nyílik a főablak is. Bármelyik képernyő
   bármelyik szélére húzhatod; pontosan ott marad, ahol húzás közben látod, a többi Perecix app füle pedig helyet ad neki (amelyiket csak arrébb tolta, az visszarugózik a helyére). A beállításokban elrejthető.
 - **A Perecix Notes cetlijei** kimaradnak a képekből. Ez kikapcsolható, és az **ablak** felvétellel egy cetli külön is
   lefényképezhető.
-- **Utána** egy kis előnézet jelenik meg a sarokban: másolhatod, mentheted, szerkesztheted, vagy áthúzhatod egy másik
-  programba. A beállításokban választhatod azt is, hogy rögtön a szerkesztő nyíljon meg, vagy a kép csak a vágólapra
-  kerüljön.
+- **Utána** a szerkesztő nyílik meg. A beállításokban választhatsz helyette egy kis előnézetet a sarokban (onnan másolhatod,
+  mentheted, szerkesztheted, vagy áthúzhatod egy másik programba), vagy azt, hogy a kép csak a vágólapra kerüljön.
 - **A szerkesztőben** később is minden módosítható, mentés után is. Az alsó sávból húzz egy korábbi képet a képre: ott marad,
   ahol elengeded, a négy felirat egyikén pedig a kép mellé kerül. Ha kilóg, a vászon kitágul, és ami üres marad, az átlátszó
   (szürke kockák jelzik). A **Szöveg** a gép bármelyik

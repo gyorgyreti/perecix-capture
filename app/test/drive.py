@@ -101,7 +101,7 @@ def sample(folder):
     pictures = folder / "pictures"
     settings = folder / "data" / "settings.json"
     off = dict.fromkeys(["area", "window", "screen", "again", "bar", "clipboard", "video"], "")
-    settings.write_text(json.dumps({"language": "en", "theme": "light", "folder": str(pictures), "hotkeys": off}))
+    settings.write_text(json.dumps({"language": "en", "theme": "light", "folder": str(pictures), "hotkeys": off, "after": "preview", "quick": False}))
     at = {"x": 60, "y": 60, "w": W * (1 if MAC else SCALE), "h": H * (1 if MAC else SCALE)}
     (folder / "sample" / "screens.json").write_text(json.dumps({
         "monitors": [{"id": 1, "rect": at, "scale": SCALE if MAC else 1, "zoom": SCALE, "main": True}],
@@ -379,6 +379,21 @@ def main():
             assert json.loads(settings.read_text())["theme"] == "dark"
             app.shot("main", "settings-dark")
             check("settings are saved")
+
+            # As it is after installing: the picture is made when the button is released, and the editor opens.
+            app.js("main", "(() => { const s = [...document.querySelectorAll('select')].find((s) => s.value === 'preview'); s.value = 'editor'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()")
+            app.js("main", "[...document.querySelectorAll('label')].find((l) => l.textContent.includes('Finish as soon as')).querySelector('input').click(), 1")
+            app.until("they are saved", lambda: (lambda s: s["after"] == "editor" and s["quick"])(json.loads(settings.read_text())))
+            before = len(saved())
+            # The preview of an earlier one may still be there.
+            shown = lambda: app.visible("preview") and app.js("preview", "document.querySelector('img')?.src")
+            earlier = shown()
+            app.ask(start="area")
+            app.until("the overlay", lambda: app.visible("overlay-0"))
+            app.js("overlay-0", drag((150, 120), (390, 280)))
+            app.until("the editor", lambda: len(saved()) == before + 1 and app.js("main", f"document.querySelector('main canvas')?.width > 0 && document.body.innerText.includes('{240 * SCALE} × {160 * SCALE}')"))
+            assert not app.visible("overlay-0") and shown() in (False, earlier), (earlier, shown())
+            check("without another press, straight into the editor")
         finally:
             neighbour.close()
             app.p.stdin.close()
@@ -632,7 +647,7 @@ def real():
         (folder / "data").mkdir()
         pictures = folder / "pictures"
         off = dict.fromkeys(["area", "window", "screen", "again", "bar", "clipboard", "video"], "")
-        (folder / "data" / "settings.json").write_text(json.dumps({"language": "en", "folder": str(pictures), "hotkeys": off, "also_copy": True}))
+        (folder / "data" / "settings.json").write_text(json.dumps({"language": "en", "folder": str(pictures), "hotkeys": off, "after": "preview", "quick": False, "also_copy": True}))
         other = subprocess.Popen([sys.executable, "-c", WINDOW], stdout=subprocess.PIPE, text=True)
         x, y, w, h, SCALE = map(int, other.stdout.readline().split())
         time.sleep(1)
