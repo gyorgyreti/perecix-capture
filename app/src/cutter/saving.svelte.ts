@@ -1,6 +1,7 @@
 // Saving goes on while the cutter shows something else.
 import { listen } from '@tauri-apps/api/event';
 import { api, type Part } from '../lib/api';
+import { length } from './cuts';
 import type { Drawn } from './draws';
 import { layersOf } from './layers';
 
@@ -49,10 +50,11 @@ export async function save(order: { id: string; keep: Part[]; gif: boolean; smal
   jobs[id] = { state: 'run', gif, done: 0, left: null, file: '', size: 0, problem: '' };
   began.set(id, Date.now());
   stopped.delete(id);
-  const first = drawn.draws.some((d) => d.keys) ? 0.5 : 0;
-  drawing.set(id, first);
-  const goOn = (done = 0) => {
-    if (first) progress(id, first * done);
+  drawing.set(id, 0);
+  const goOn = (done: number, layers: number) => {
+    const first = Math.min(0.5, layers / length(order.keep));
+    drawing.set(id, first);
+    progress(id, first * done);
     return !stopped.has(id);
   };
   try {

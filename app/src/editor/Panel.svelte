@@ -1,12 +1,14 @@
 <script lang="ts">
   // The column of the settings, beside the picture.
+  import type { Snippet } from 'svelte';
   import { t } from '../lib/ui.svelte';
   import Roll from './Roll.svelte';
   import Side from './Side.svelte';
   import type Stage from './Stage.svelte';
   import type { Editor } from './state.svelte';
 
-  let { ed, stage }: { ed: Editor; stage: Stage | undefined } = $props();
+  /** `first`: what comes before the settings, under the title. */
+  let { ed, stage, first }: { ed: Editor; stage: Stage | undefined; first?: Snippet } = $props();
 
   /** Something was set in the side panel while a text is written: the writing goes on, unless another field is being used. */
   function settled() {
@@ -22,7 +24,7 @@
 
 <Roll><aside aria-label={t('toolSettings')} onpointerdown={() => (ed.setting = !!ed.writing)}
   onfocusout={(e) => ed.setting || !ed.writing || (e.relatedTarget as Element | null)?.closest('aside, .stage textarea') || ed.stopWriting()}>
-  {#if ed.doc}<Side {ed} write={(s) => stage?.write(s)} />{/if}
+  {#if ed.doc}<Side {ed} {first} write={(s) => stage?.write(s)} />{/if}
 </aside></Roll>
 
 <style>

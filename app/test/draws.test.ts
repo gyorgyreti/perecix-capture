@@ -1,23 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readCuts, take } from '../src/cutter/cuts.ts';
-import { blank, changed, copyOf, LONG, readDraws, rows, seenAt, shifted, SHORT, spanOf, stretched, type Drawn } from '../src/cutter/draws.ts';
+import { blank, changed, copyOf, fresh, goneAt, pointAt, readDraws, repointed, seenAt, SHORT, stops, unpointed, type Drawn, type Which } from '../src/cutter/draws.ts';
 import { outwards, planned, together, turns, wanted } from '../src/cutter/layers.ts';
-import { copied, keyed, lookAt, readKeys, rekeyed, same, stands, still, trailOf, without, type Ease, type Key } from '../src/cutter/motion.ts';
+import { keyed, lookAt, readKeys, same, stands, trailOf, type Ease, type Key } from '../src/cutter/motion.ts';
 import { newDoc, type Shape } from '../src/editor/doc.ts';
 
 const shape = (id: string, k = 'arrow', more: Partial<Shape> = {}) => ({ id, k, x1: 1, y1: 2, x2: 30, y2: 40, ...more }) as Shape;
 const drawn = (id: string, a: number, b: number, k = 'arrow', more: Partial<Shape> = {}): Drawn => ({ s: shape(id, k, more), at: [a, b] });
 const ids = (l: { s: Shape }[]) => l.map((d) => d.s.id);
-
-test('a new drawing is seen for five seconds of the finished video, a covering all along', () => {
-  assert.deepEqual(spanOf('arrow', 100, [], 1000), [100, 100 + LONG]);
-  assert.deepEqual(spanOf('arrow', 100, [[150, 200]], 1000), [100, 150 + LONG]);
-  assert.deepEqual(spanOf('arrow', 990, [], 1000), [990, 1000]);
-  // On the last picture it still can be taken hold of.
-  assert.deepEqual(spanOf('arrow', 999, [], 1000), [1000 - SHORT, 1000]);
-  assert.deepEqual(spanOf('cover', 500, [[0, 100]], 1000), [0, 1000]);
-});
 
 test('a drawing is seen from its first picture until its last', () => {
   const l = [drawn('a', 10, 20), drawn('b', 15, 30)];
@@ -29,22 +20,6 @@ test('changing what is seen leaves the others alone', () => {
   const r = changed(l, before, [other, shape('d')], 7, (s) => ({ s, at: [5, 9] }));
   assert.deepEqual(ids(r), ['b', 'c', 'd']);
   assert.deepEqual([r[0].s.x1, r[0].at, r[1] === l[2], r[2].at], [9, [5, 20], true, [5, 9]]);
-});
-
-test('the ends and the whole of it can be dragged', () => {
-  const l = [drawn('a', 40, 60), drawn('b', 0, 5)], at = (r: Drawn[]) => r[0].at;
-  assert.deepEqual(at(stretched(l, 'a', 0, 20, 100)), [20, 60]);
-  assert.deepEqual(at(stretched(l, 'a', 0, 90, 100)), [60 - SHORT, 60]);
-  assert.deepEqual(at(stretched(l, 'a', 1, 500, 100)), [40, 100]);
-  assert.deepEqual(at(stretched(l, 'a', 1, 0, 100)), [40, 40 + SHORT]);
-  assert.deepEqual(at(shifted(l, 'a', -70, 100, [], 0)), [0, 20]);
-  assert.deepEqual(at(shifted(l, 'a', 11, 100, [50], 3)), [50, 70]);
-  assert.equal(stretched(l, 'x', 0, 1, 100), l);
-});
-
-test('as few rows as can be', () => {
-  const r = rows([drawn('c', 20, 30), drawn('a', 0, 20), drawn('b', 10, 25), drawn('d', 25, 40)]);
-  assert.deepEqual(['a', 'b', 'c', 'd'].map((id) => r.get(id)), [0, 1, 0, 1]);
 });
 
 test('cutting keeps the drawings, and what was saved comes back', () => {
@@ -110,25 +85,9 @@ test('putting it elsewhere makes a point, or changes the one that is there', () 
   assert.deepEqual([red.keys === l[0].keys, lookAt(red, 10).c, lookAt(red, 25).x1], [true, '#ff0000', 45]);
 });
 
-test('points can be moved in time and removed', () => {
-  const d = moving('a', 0, 60, [key(10, 0), key(20, 100), key(30, 200)]), ts = (q: Drawn) => q.keys?.map((k) => k.t);
-  assert.deepEqual([ts(rekeyed(d, 1, 25)), ts(rekeyed(d, 1, 99)), ts(rekeyed(d, 2, 99)), ts(rekeyed(d, 0, -9))], [[10, 25, 30], [10, 27, 30], [10, 20, 59], [0, 20, 30]]);
-  assert.deepEqual(ts(without(d, 1)), [10, 30]);
-  const one = without(without(d, 0), 0), none = without(one, 0);
-  assert.deepEqual([ts(one), none.keys, none.s.x1, still(d, 15).s.x1], [[30], undefined, 200, 50]);
-});
-
-test('its points go along with the whole strip, and are kept if it gets shorter', () => {
-  const l = [moving('a', 10, 40, [key(10, 0), key(39, 90)])];
-  assert.deepEqual(shifted(l, 'a', 20, 55, [], 0).map((d) => [d.at, d.keys!.map((k) => k.t)]), [[[25, 55], [25, 54]]]);
-  const short = stretched(l, 'a', 1, 20, 100)[0];
-  assert.deepEqual([short.at, short.keys!.length, xs(short, 19)], [[10, 20], 2, xs(l[0], 19)]);
-});
-
 test('a copy moves the same way from where it was put', () => {
   const d = moving('a', 0, 60, [key(0, 0), key(50, 100)]), was = lookAt(d, 25), c = copyOf(d, { ...was, id: 'b', y1: was.y1 + 5, y2: was.y2 + 5 }, 25);
   assert.deepEqual([c.at, c.keys!.map((k) => [k.t, k.s.x1, k.s.y1])], [[0, 60], [[0, 0, 5], [50, 100, 5]]]);
-  assert.equal(copied(undefined, was, was), undefined);
 });
 
 test('what is saved of the points comes back, damaged ones do not', () => {
@@ -157,5 +116,65 @@ test('a spotlight that moves next to one that does not', () => {
 test('its way has no line where it jumps, and points at one place are one', () => {
   const way = trailOf(moving('a', 0, 60, [key(0, 0), key(10, 100), key(20, 100, 'jump'), key(30, 0)]), 5)!;
   assert.deepEqual([way.lines.length, way.lines[0].length, way.stops.map((s) => s.n)], [1, 3, [[0, 3], [1, 2]]]);
-  assert.equal(trailOf(moving('a', 0, 60, [key(0, 0)]), 5), null);
+  assert.deepEqual([trailOf(drawn('a', 0, 60), 5).lines, trailOf(drawn('a', 0, 60), 5).stops.map((s) => s.n)], [[], [[0]]]);
+  assert.deepEqual(trailOf(moving('a', 0, 15, [key(0, 0), key(10, 100), key(20, 200)]), 5).stops.length, 2);
+});
+
+const whens = (d: Drawn, all = 100) => stops(d, all).map((p) => `${p.which}:${p.t}`).join(' ');
+
+test('a new drawing appears where it was drawn, and stays until the end', () => {
+  assert.deepEqual([fresh(shape('a'), 40, 100).at, fresh(shape('a'), 40, 100).in, whens(fresh(shape('a'), 40, 100))], [[40, 100], 'fade', 'in:40']);
+  // On the last picture it still can be taken hold of. A covering appears at once, and where it was put as well.
+  assert.deepEqual(fresh(shape('a'), 99, 100).at, [100 - SHORT, 100]);
+  assert.deepEqual(fresh(shape('a', 'cover'), 40, 100), { s: shape('a', 'cover'), at: [40, 100] });
+});
+
+test('it disappears after the picture that was seen, and that can be taken back', () => {
+  const d = moving('a', 10, 100, [key(10, 0), key(40, 90)]), gone = goneAt(d, 30, 100);
+  assert.deepEqual([gone.at, gone.out, whens(gone), whens(unpointed(gone, 'out', 100))], [[10, 31], 'fade', 'in:10 out:30', 'in:10 1:40']);
+  assert.deepEqual([unpointed(gone, 'out', 100).out, xs(gone, 25), goneAt(drawn('c', 0, 100, 'cover'), 30, 100).out], [undefined, xs(d, 25), undefined]);
+  // Put to the end it does not disappear.
+  assert.deepEqual([repointed(gone, 'out', 99, 100).at, repointed(gone, 'out', 99, 100).out, repointed(gone, 'out', 0, 100).at], [[10, 100], undefined, [10, 13]]);
+});
+
+test('points are moved in time between their neighbours, and removed', () => {
+  const d = moving('a', 10, 60, [key(10, 0), key(20, 100), key(30, 200)]), to = (which: Which, t: number) => whens(repointed(d, which, t, 100));
+  assert.deepEqual([to(1, 25), to(1, 99), to(2, 99), to('in', -9), to('in', 50)], ['in:10 1:25 2:30 out:59', 'in:10 1:27 2:30 out:59', 'in:10 1:20 2:58 out:59', 'in:0 1:20 2:30 out:59', 'in:17 1:20 2:30 out:59']);
+  assert.equal(repointed(d, 'in', 5, 100).keys![0].t, 5);
+  const one = unpointed(d, 2, 100), none = unpointed(one, 1, 100);
+  assert.deepEqual([whens(one), none.keys, none.s.x1, unpointed(d, 'in', 100) === d], ['in:10 1:20 out:59', undefined, 0, true]);
+});
+
+test('a click makes a point where it is anyway, but not beside another and not where it is not seen', () => {
+  const d = moving('a', 10, 60, [key(10, 0), key(30, 200)]), p = pointAt(d, 20)!;
+  assert.deepEqual([whens(p), p.keys![1].s.x1, pointAt(d, 11), pointAt(d, 29), pointAt(d, 60), pointAt(d, 5)], ['in:10 1:20 2:30 out:59', 100, null, null, null, null]);
+  const still = pointAt(drawn('a', 10, 60), 30)!;
+  assert.deepEqual([whens(still, 60), stands(still, 0)], ['in:10 1:30', true]);
+});
+
+test('one that stood still begins to move when it is put elsewhere, but not where it appears', () => {
+  const l = [drawn('a', 10, 60)], put = (t: number) => changed(l, [l[0].s], [{ ...l[0].s, x1: 9 }], t, () => assert.fail())[0];
+  assert.deepEqual([put(10).keys, put(10).s.x1, put(40).keys!.map((k) => [k.t, k.s.x1])], [undefined, 9, [[10, 1], [40, 9]]]);
+});
+
+test('it appears and disappears slowly, but all of it is seen while it is worked on', () => {
+  const d: Drawn = { ...drawn('a', 10, 60), in: 'fade', out: 'fade' }, show = (t: number) => lookAt(d, t).show;
+  assert.deepEqual([show(10), show(18), show(19), show(50), show(51), show(59)], [0.1, 0.9, undefined, undefined, 0.9, 0.1]);
+  assert.deepEqual([lookAt(d, 10, true).show, lookAt({ ...d, in: 'draw' }, 10).part! < 0.1, lookAt({ ...d, at: [10, 14] }, 12).show], [undefined, true, 2 / 3]);
+  // What is only for that picture is not kept.
+  const seen = lookAt(d, 10), r = changed([d], [seen], [{ ...seen, c: 'red' }], 10, () => assert.fail())[0];
+  assert.deepEqual([r.s.show, r.s.c, copyOf(d, { ...seen, id: 'b' }, 10).s.show], [undefined, 'red', undefined]);
+  assert.deepEqual(turns([d], d.at, wanted([[0, 100]])).map((x) => x.at[0]), [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 51, 52, 53, 54, 55, 56, 57, 58, 59]);
+});
+
+test('drawings of 1.1 and 1.2 are seen when they were', () => {
+  const read = (d: object) => readDraws([JSON.parse(JSON.stringify(d))], 100)[0], old = drawn('a', 20, 50, 'rect');
+  assert.deepEqual([read(old), whens(read(old)), whens(read(drawn('c', 0, 100, 'cover')))], [old, 'in:20 out:49', 'in:0']);
+  // Its first point could be later than its beginning, or before that if it was made shorter.
+  const later = moving('a', 20, 50, [key(30, 5), key(40, 95)]), before = moving('a', 20, 50, [key(10, 0), key(30, 100), key(70, 500)]);
+  assert.deepEqual([whens(read(later)), xs(read(later), 20, 30, 35, 49)], ['in:20 1:30 2:40 out:49', xs(later, 20, 30, 35, 49)]);
+  assert.deepEqual([whens(read(before)), xs(read(before), 20, 25, 30, 49)], ['in:20 1:30 out:49', xs(before, 20, 25, 30, 49)]);
+  assert.deepEqual([read(moving('a', 20, 50, [key(30, 7)])).keys, read(moving('a', 20, 50, [key(30, 7)])).s.x1], [undefined, 7]);
+  // A covering is never faint.
+  assert.deepEqual([read({ ...drawn('c', 0, 50, 'cover'), in: 'fade', out: 'fade' }).in, read({ ...drawn('a', 20, 50), in: 'draw', out: 'fade' }).in, read({ ...drawn('r', 0, 50, 'rect'), in: 'draw' }).in], [undefined, 'draw', undefined]);
 });

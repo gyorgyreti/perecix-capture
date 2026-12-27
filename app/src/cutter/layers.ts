@@ -4,7 +4,7 @@
 import { corners, intersect, newDoc, type Doc, type Rect, type Shape } from '../editor/doc';
 import { blockOf, drawOnly, drawOrder } from '../editor/render';
 import type { Part } from '../lib/api';
-import { lookAt, same } from './motion';
+import { changes, lookAt, same } from './motion';
 import type { Drawn } from './draws';
 
 /** One thing over the video, in the pixels of the recording. The order is that of drawing: the lowest is the first. */
@@ -44,11 +44,11 @@ export function wanted(keep: Part[], every = 1): number[] {
 }
 
 /**
- * Drawings that are seen together during `at`. If one of them moves, there is a turn for every picture on which it is
- * somewhere else. Each turn lasts until the next one, so there is never a picture between two without them.
+ * Drawings that are seen together during `at`. If one of them moves or appears slowly, there is a turn for every picture on
+ * which it is different. Each turn lasts until the next one, so there is never a picture between two without them.
  */
 export function turns(draws: Drawn[], at: Part, pictures: number[]): Turn[] {
-  if (!draws.some((d) => d.keys)) return [{ shapes: draws.map((d) => d.s), at }];
+  if (!draws.some(changes)) return [{ shapes: draws.map((d) => d.s), at }];
   const out: Turn[] = [];
   for (const t of pictures) {
     if (t < at[0] || t >= at[1]) continue;
@@ -73,7 +73,7 @@ const veiled = (s: Shape) => s.k === 'cover' && (s.mode === 'blur' || s.mode ===
 
 /** What has to be drawn, in its order. What is only on parts that are cut out is left out. */
 export function planned(draws: Drawn[], keep: Part[], doc: Doc, every = 1): Turn[] {
-  const pictures = draws.some((d) => d.keys) ? wanted(keep, every) : [];
+  const pictures = draws.some(changes) ? wanted(keep, every) : [];
   const seen = draws.filter(({ at }) => keep.some(([a, b]) => at[0] < b && at[1] > a)), of = new Map(seen.map((d) => [d.s.id, d]));
   const order = drawOrder({ ...doc, shapes: seen.map((d) => d.s) }), spots = order.filter((s) => s.k === 'spot');
   return order.flatMap((s) => (s.k !== 'spot' ? turns([of.get(s.id)!], of.get(s.id)!.at, pictures) : s === spots[0] ? together(spots.map((q) => of.get(q.id)!), pictures) : []));
@@ -141,15 +141,15 @@ function roughly(ctx: CanvasRenderingContext2D, doc: Doc, w: number, h: number):
 }
 
 /**
- * `every`: only every so many pictures of the finished video are needed. `step` hears how much is done, 0 to 1, and tells
- * whether to go on; if not, there is no answer.
+ * `every`: only every so many pictures of the finished video are needed. `step` hears how much is done, 0 to 1, and how many layers
+ * there will be, and tells whether to go on; if not, there is no answer.
  */
-export async function layersOf(draws: Drawn[], keep: Part[], w: number, h: number, unit: number, every = 1, step: (done: number) => boolean = () => true): Promise<{ over: Laid[]; parts: [string, Blob][] } | null> {
+export async function layersOf(draws: Drawn[], keep: Part[], w: number, h: number, unit: number, every = 1, step: (done: number, layers: number) => boolean = () => true): Promise<{ over: Laid[]; parts: [string, Blob][] } | null> {
   const doc = newDoc('', w, h, unit), over: Laid[] = [], parts: [string, Blob][] = [], plan = planned(draws, keep, doc, every);
-  const moving = new Set(draws.filter((d) => d.keys).map((d) => d.s.id));
+  const moving = new Set(draws.filter(changes).map((d) => d.s.id));
   let ctx: CanvasRenderingContext2D | null = null, n = 0;
   for (const { shapes, at: [from, to] } of plan) {
-    if (!step(n++ / plan.length)) return null;
+    if (!step(n++ / plan.length, plan.length)) return null;
     const [s] = shapes, hides = s.k === 'cover', place = hides ? outwards(corners(s), w, h) : null;
     if (hides && !place) continue;
     if (veiled(s)) {

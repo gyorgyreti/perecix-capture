@@ -4,9 +4,8 @@ import { newDoc, nextStep, type Doc, type Shape } from '../editor/doc';
 import { Asset } from '../editor/render';
 import { DRAWING, Editor, type Tool } from '../editor/state.svelte';
 import { appHost } from '../lib/app-host';
-import { kept } from './cuts';
-import { changed, copyOf, seenAt, spanOf, swapped, type Drawn } from './draws';
-import { eased, keyed, keyNear, lookAt, stands, still, without, type Ease, type Key } from './motion';
+import { changed, copyOf, fresh, goneAt, pointAt, seenAt, stops, swapped, unpointed, type Drawn, type Stop, type Which } from './draws';
+import { eased, keyNear, lookAt, plain, type Coming, type Ease } from './motion';
 import type { Film } from './state.svelte';
 
 export const TOOLS: Tool[][] = [['cursor'], [...DRAWING]];
@@ -27,8 +26,6 @@ export class Pen extends Editor {
   #ground = document.createElement('canvas');
   /** A copy is being made of this one. */
   #like: Drawn | null = null;
-  /** The point that is picked, or the section that begins with it. */
-  #mark = $state.raw<{ id: string; what: 'key' | 'section'; i: number } | null>(null);
 
   constructor(film: Film, unit: number) {
     super(appHost(() => {}));
@@ -44,25 +41,18 @@ export class Pen extends Editor {
   get drawn(): Drawn | null {
     return this.#film.c.draws.find((d) => d.s.id === this.sel) ?? null;
   }
-  /** Its points, if it moves. */
-  get keys(): Key[] | null {
-    return this.drawn?.keys ?? null;
+  /** Its points in their order. */
+  get stops(): Stop[] {
+    return this.drawn ? stops(this.drawn, this.#film.all) : [];
   }
-  /** Which point is picked, or -1. As soon as another picture is seen, none is. */
-  get key(): number {
-    const m = this.#mark;
-    return m?.what === 'key' && m.id === this.sel && this.keys?.[m.i]?.t === this.#film.t ? m.i : -1;
+  /** The one that is picked: it is at the picture that is seen. */
+  get stop(): Stop | null {
+    return (!this.#film.playing && this.stops.filter((p) => p.t === this.#film.t).pop()) || null;
   }
-  /** Which section is picked: the number of the point it begins with, or -1. */
-  get section(): number {
-    const m = this.#mark;
-    return m?.what === 'section' && m.id === this.sel && this.keys?.[m.i + 1] ? m.i : -1;
-  }
-  get marked() {
-    return this.key >= 0 || this.section >= 0;
-  }
-  unmark() {
-    this.#mark = null;
+  /** Is the selected drawing on the picture that is seen? */
+  get seen() {
+    const d = this.drawn, { t } = this.#film;
+    return !!d && t >= d.at[0] && t < d.at[1];
   }
   /** Is there anything to draw over the player? */
   get needed() {
@@ -76,13 +66,16 @@ export class Pen extends Editor {
     this.ready = true;
     this.beat++;
   }
-  /** The document has what is drawn on the picture that is seen now. */
+  /**
+   * The document has what is drawn on the picture that is seen now. While the video stands, all of the selected one is seen,
+   * also where it is just appearing. It stays selected where it is not seen: its row still shows its points.
+   */
   follow() {
-    const film = this.#film, now = () => seenAt(film.c.draws, film.t).map((d) => lookAt(d, film.t));
+    const film = this.#film, now = () => seenAt(film.c.draws, film.t).map((d) => lookAt(d, film.t, !film.playing && d.s.id === this.sel));
     if (this.writing && !now().some((s) => s.id === this.writing)) this.stopWriting();
     const shapes = now(), was = this.doc!.shapes;
     if (shapes.length !== was.length || shapes.some((s, i) => s !== was[i])) this.doc = { ...this.doc!, shapes };
-    if (this.sel && !this.shape) this.sel = null;
+    if (this.sel && !this.drawn) this.sel = null;
   }
 
   begin() {
@@ -92,79 +85,67 @@ export class Pen extends Editor {
     this.pick('cursor');
     this.on = false;
   }
-  /** Picks a drawing on the time line, and shows it. */
+  /** Picks a drawing on the time line. The video stays where it is. */
   choose(id: string) {
-    const film = this.#film, d = film.c.draws.find((q) => q.s.id === id);
-    if (!d) return;
+    const film = this.#film;
     if (this.writing !== id) this.stopWriting();
     film.clear();
-    if (film.playing || film.t < d.at[0] || film.t >= d.at[1]) film.go(film.t >= d.at[0] && film.t < d.at[1] ? film.t : d.at[0]);
-    this.follow();
+    if (film.playing) film.go(film.t);
     this.on = true;
     this.tool = 'cursor';
     this.sel = id;
-    this.#mark = null;
+    this.follow();
   }
 
-  // ---- Moving
+  // ---- The points of the selected one
 
-  #swap(f: (d: Drawn) => Drawn) {
-    const film = this.#film, id = this.sel;
-    if (!id) return;
+  /** `f` gives `null` if there is nothing to change. */
+  #swap(f: (d: Drawn, all: number) => Drawn | null) {
+    const film = this.#film, d = this.drawn, next = d && f(d, film.all);
+    if (!next || next === d) return;
     this.stopWriting();
-    film.keep({ ...film.c, draws: swapped(film.c.draws, id, f) });
+    film.keep({ ...film.c, draws: swapped(film.c.draws, d.s.id, () => next) });
     this.follow();
   }
-  /** From now on it moves: its first point is at the beginning of its strip, which is shown. */
-  startMoving() {
-    const film = this.#film, d = this.drawn;
-    if (!d || d.keys) return;
-    const t = kept(film.c.cuts, film.all, d.at)[0]?.[0] ?? d.at[0];
-    this.#swap((q) => ({ ...q, keys: keyed([], t, q.s) }));
-    this.#mark = null;
-    film.go(t);
-    this.follow();
-  }
-  stopMoving() {
-    if (this.keys) this.#swap((d) => still(d, this.#film.t));
-    this.#mark = null;
-  }
-  /** A point where it is now: until here it does what it did, and goes on from here. */
-  addKey() {
-    const { t } = this.#film;
-    if (!this.drawn) return;
-    if (!this.keys) return this.startMoving();
-    if (keyNear(this.keys, t) < 0) this.#swap((d) => ({ ...d, keys: keyed(d.keys!, t, lookAt(d, t)) }));
-    this.toKey(this.sel!, keyNear(this.keys!, t));
-  }
-  /** Picks a point, and shows its picture. */
-  toKey(id: string, i: number) {
-    const film = this.#film, k = film.c.draws.find((d) => d.s.id === id)?.keys?.[i];
-    if (!k) return;
-    if (this.sel !== id) this.choose(id);
+  /** Shows the picture of a point. */
+  toStop(which: Which) {
+    const film = this.#film, p = this.stops.find((q) => q.which === which);
+    if (!p) return;
     this.stopWriting();
     film.clear();
-    film.go(k.t);
+    film.go(p.t);
     this.follow();
-    this.#mark = { id, what: 'key', i };
   }
-  toSection(id: string, i: number) {
-    this.choose(id);
-    this.#mark = { id, what: 'section', i };
+  addStop() {
+    this.#swap((d) => pointAt(d, this.#film.t));
   }
-  removeKey() {
-    const i = this.key;
-    if (i < 0) return;
-    this.#swap((d) => without(d, i));
-    this.#mark = null;
+  /** It is on this picture for the last time. */
+  disappear() {
+    const { t } = this.#film, d = this.drawn;
+    if (d && t > d.at[0]) this.#swap((q, all) => goneAt(q, t, all));
+    this.toStop('out');
+  }
+  /** The picked point is taken away. If it is the only one, that is the whole drawing. */
+  removeStop() {
+    const p = this.stop;
+    if (!p) return;
+    if (this.stops.length === 1) return this.remove();
+    this.#swap((d, all) => unpointed(d, p.which, all));
+  }
+  setIn(how?: Coming) {
+    this.#swap(({ in: _, ...d }) => ({ ...d, ...(how && { in: how }) }));
+  }
+  setOut(how?: 'fade') {
+    this.#swap(({ out: _, ...d }) => ({ ...d, ...(how && { out: how }) }));
+  }
+  /** Which of its `keys` is picked, if there is another one after it. */
+  get leaving(): number {
+    const p = this.stop, d = this.drawn, i = p?.which === 'in' ? 0 : p?.which;
+    return typeof i === 'number' && d?.keys?.[i + 1] && d.keys[i + 1].t < d.at[1] ? i : -1;
   }
   setEase(ease: Ease) {
-    const i = this.section;
+    const i = this.leaving;
     if (i >= 0) this.#swap((d) => eased(d, i, ease));
-  }
-  /** It stands still in the picked section. */
-  get stands() {
-    return this.section >= 0 && stands(this.drawn!, this.section);
   }
 
   // ---- What the picture editor does otherwise
@@ -173,15 +154,29 @@ export class Pen extends Editor {
     const was = this.doc!, film = this.#film, c = film.c;
     if (!next || next === was) return;
     // A copy made by dragging has the name of the first one with something after it.
-    const fresh = (s: Shape): Drawn => {
+    const made = (s: Shape): Drawn => {
       const from = this.#like ?? c.draws.find((d) => s.id.startsWith(`${d.s.id}c`));
-      return from ? copyOf(from, s, film.t) : { s, at: spanOf(s.k, film.t, c.cuts, film.all) };
+      return from ? copyOf(from, s, film.t) : fresh(s, film.t, film.all);
     };
-    const keys = this.keys;
-    film.keep({ ...c, draws: changed(c.draws, was.shapes, next.shapes, film.t, fresh) }, c, tag);
+    const keys = this.drawn?.keys;
+    film.keep({ ...c, draws: changed(c.draws, was.shapes, next.shapes, film.t, made) }, c, tag);
     this.doc = next;
     // It was put to another place: that is the place of a point, which is seen at once.
-    if (keys && this.keys && this.keys !== keys && !this.writing) this.toKey(this.sel!, keyNear(this.keys, film.t));
+    const now = this.drawn?.keys;
+    if (now && now !== keys && !this.writing) this.toStop(keyNear(now, film.t) || 'in');
+  }
+  /** While it is dragged all of it is seen. */
+  override show(next: Doc) {
+    super.show({ ...next, shapes: next.shapes.map((s) => (s.id === this.sel ? plain(s) : s)) });
+  }
+  /** Also where it is not seen. */
+  override remove() {
+    const film = this.#film, id = this.sel;
+    if (!id) return;
+    this.writing = null;
+    film.keep({ ...film.c, draws: film.c.draws.filter((d) => d.s.id !== id) });
+    this.sel = null;
+    this.follow();
   }
   /** Beginning a text and writing it is one step, and one that was left empty is as if it had never been. */
   override stopWriting() {

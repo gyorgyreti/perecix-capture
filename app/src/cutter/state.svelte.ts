@@ -3,8 +3,7 @@
 import { api, type AppItem, type FilmDoc, type Part } from '../lib/api';
 import { FPS } from '../lib/time';
 import { cutAt, ends, kept, length, moved, piece, readCuts, split, take, trimmed, type Cuts } from './cuts';
-import { blank, shifted, stretched, swapped } from './draws';
-import { rekeyed } from './motion';
+import { blank, goneAt, repointed, stops, swapped, type Which } from './draws';
 import { Pen } from './pen.svelte';
 
 /** At the largest zoom this many pictures are seen. */
@@ -124,7 +123,6 @@ export class Film {
   #turned() {
     this.#tag = '';
     this.clear();
-    this.pen.unmark();
     this.pen.follow();
     this.#store();
   }
@@ -155,10 +153,10 @@ export class Film {
     this.picked = cutAt(this.c.cuts, t);
     this.sel = this.picked < 0 ? piece(this.c, t, this.all) : null;
   }
-  /** The beginning or the end of what is selected is the picture that is seen; that of a drawing, if one is selected. */
+  /** The beginning or the end of what is selected is the picture that is seen; a selected drawing appears or disappears there. */
   mark(side: 'start' | 'end') {
     const { t, sel } = this, drawn = !sel && this.pen.drawn;
-    if (drawn) return void this.keep({ ...this.c, draws: stretched(this.c.draws, drawn.s.id, side === 'start' ? 0 : 1, side === 'start' ? t : t + 1, this.all) });
+    if (drawn) return void this.keep({ ...this.c, draws: swapped(this.c.draws, drawn.s.id, (d) => (side === 'start' ? repointed(d, 'in', t, this.all) : goneAt(d, t, this.all))) });
     this.picked = -1;
     if (side === 'start') this.sel = [t, sel && sel[1] > t ? sel[1] : Math.min(this.all, t + FPS)];
     // The picture that is seen is the last one selected.
@@ -178,16 +176,12 @@ export class Film {
     this.picked = cutAt(r.cuts, side ? r.at - 1 : r.at);
     this.go(side ? r.at : r.at - 1);
   }
-  /** An end of a drawing's time is dragged (0 or 1), or all of it by `t`; `stops` and `near`: where it is held. */
-  retime(from: Cuts, id: string, how: 0 | 1 | 'whole', t: number, stops: number[] = [], near = 0) {
-    this.c = { ...this.c, draws: how === 'whole' ? shifted(from.draws, id, t, this.all, stops, near) : stretched(from.draws, id, how, t, this.all) };
-    const [a, b] = this.c.draws.find((d) => d.s.id === id)!.at;
-    this.go(how === 1 ? b - 1 : how === 0 ? a : Math.max(a, Math.min(b - 1, this.t)));
-  }
-  /** A point of a drawing that moves is dragged. */
-  rekey(from: Cuts, id: string, i: number, t: number) {
-    this.c = { ...this.c, draws: swapped(from.draws, id, (d) => rekeyed(d, i, t)) };
-    this.go(this.c.draws.find((d) => d.s.id === id)!.keys![i].t);
+  /** A point of a drawing is dragged, and its picture is seen. */
+  repoint(from: Cuts, id: string, which: Which, t: number) {
+    this.c = { ...this.c, draws: swapped(from.draws, id, (d) => repointed(d, which, t, this.all)) };
+    const p = stops(this.c.draws.find((d) => d.s.id === id)!, this.all).find((q) => q.which === which);
+    this.go(p?.t ?? this.all - 1);
+    this.pen.follow();
   }
 
   // ---- The player

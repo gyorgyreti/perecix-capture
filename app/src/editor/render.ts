@@ -167,6 +167,16 @@ function shortened(p: Point[], cut: number): Point[] {
   return [...kept, [last[0] + (end[0] - last[0]) * k, last[1] + (end[1] - last[1]) * k]];
 }
 
+/** The first `part` of it, by its length. */
+function begun(p: Point[], part: number): Point[] {
+  const long = p.slice(1).map((q, i) => Math.hypot(q[0] - p[i][0], q[1] - p[i][1]));
+  let left = part * long.reduce((a, b) => a + b, 0);
+  const n = long.findIndex((d) => (left -= d) < 0);
+  if (n < 0) return p;
+  const u = 1 + left / long[n], a = p[n], b = p[n + 1];
+  return [...p.slice(0, n + 1), [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]];
+}
+
 /** What is at the last of the points. */
 function drawEnd(ctx: Ctx, end: End, points: Point[], w: number, unit: number, hand: Hand | null) {
   if (end === 'none') return;
@@ -240,7 +250,7 @@ function drawShape(ctx: Ctx, s: Shape, doc: Doc) {
   ctx.lineCap = ctx.lineJoin = 'round';
   switch (s.k) {
     case 'arrow': {
-      const p = curve(s), lw = s.w ?? 4, [first, last] = s.ends ?? ['none', 'arrow'];
+      const p = s.part === undefined ? curve(s) : begun(curve(s), s.part), lw = s.w ?? 4, [first, last] = s.ends ?? ['none', 'arrow'];
       // A hand draws an open head, the line goes to its tip.
       const cut = (e: End) => (hand && e === 'arrow' ? 0 : cutOf(e, lw, u));
       const shaft = shortened([...shortened(p, cut(last))].reverse(), cut(first));
@@ -577,13 +587,45 @@ export function drawOrder(doc: Doc): Shape[] {
   return doc.shapes.filter((s) => s.k !== 'hole').sort((a, b) => rank(a) - rank(b));
 }
 
+/** Something is seen only `show` much: what was there before it is laid over it again. */
+function faintly(ctx: Ctx, show: number | undefined, draw: () => void) {
+  if (show === undefined || show >= 1) return draw();
+  const [was, c] = canvas(ctx.canvas.width, ctx.canvas.height);
+  c.drawImage(ctx.canvas, 0, 0);
+  draw();
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1 - show;
+  ctx.drawImage(was, 0, 0);
+  ctx.restore();
+}
+
+/** Those that are just appearing darken it more and more; what the others keep light is lit until then. */
+function drawAllSpots(ctx: Ctx, spots: Shape[], doc: Doc) {
+  const full = spots.filter((s) => s.show === undefined), some = spots.filter((s) => s.show !== undefined);
+  if (!some.length) return drawSpots(ctx, spots, doc);
+  const [was, c] = canvas(ctx.canvas.width, ctx.canvas.height);
+  c.setTransform(ctx.getTransform());
+  c.save();
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.drawImage(ctx.canvas, 0, 0);
+  c.restore();
+  drawSpots(c, full, doc);
+  drawSpots(ctx, spots, doc);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1 - Math.max(...some.map((s) => s.show!));
+  ctx.drawImage(was, 0, 0);
+  ctx.restore();
+}
+
 /** `part`: only the picture itself with what hides or darkens it, or only what is drawn on it. */
 function drawContent(ctx: Ctx, doc: Doc, assets: Assets, scale: number, part: 'all' | 'picture' | 'drawings' = 'all') {
   if (part !== 'drawings') drawGround(ctx, doc, assets, scale);
   const order = drawOrder(doc).filter((s) => s.k !== 'img' && (part === 'all' || (part === 'picture') === (s.k === 'spot' || s.k === 'cover'))), spots = order.filter((s) => s.k === 'spot');
   for (const s of order) {
     if (s.k === 'spot') {
-      if (s === spots[0]) drawSpots(ctx, spots, doc);
+      if (s === spots[0]) drawAllSpots(ctx, spots, doc);
     } else if (s.k === 'cover') {
       // A covering is not cut by an earlier crop: it must never uncover anything.
       if (s.mode === 'blur' || s.mode === 'mosaic') drawVeil(ctx, s, doc, assets);
@@ -591,7 +633,7 @@ function drawContent(ctx: Ctx, doc: Doc, assets: Assets, scale: number, part: 'a
         ctx.fillStyle = '#141414';
         ctx.fillRect(...corners(s));
       }
-    } else clipped(ctx, s.clip, () => (isText(s.k) ? drawText : drawShape)(ctx, s, doc));
+    } else clipped(ctx, s.clip, () => faintly(ctx, s.show, () => (isText(s.k) ? drawText : drawShape)(ctx, s, doc)));
   }
 }
 
