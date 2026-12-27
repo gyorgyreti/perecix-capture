@@ -14,7 +14,7 @@ computer.
 - `app/src-tauri`: the app (Tauri 2): selecting on the frozen screen, hotkeys, tray icon, library, update
 - `app/src`: the interface (Svelte + TypeScript); the editor in `editor` is the same in the app and in the extension,
   the cutter of the videos is in `cutter`
-- `app/extension`: the Chrome extension
+- `app/extension`: the Chrome extension; the app has it inside, and unpacks it when it is asked to
 - [perecix-common](https://github.com/gyorgyreti/perecix-common): what the Perecix apps have in common (the tab at the edge of
   the screen, the logo, the colours, updating, starting with the system) is in a repository of its own
 - `.github/workflows`: GitHub builds, tries and releases them with these
@@ -40,10 +40,18 @@ computer.
 
 ### Chrome
 
-1. Download `perecix-capture-extension-….zip` from the **Releases** page and unpack it into a folder that stays there.
-2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose the folder.
+1. In the app: **Settings → Chrome extension → Install**. It unpacks the extension into a folder of its own and shows the
+   next steps, with buttons that copy what they need.
+2. In Chrome open `chrome://extensions`, turn on **Developer mode** and leave it on, click **Load unpacked**, and choose that
+   folder. Only you can do this, Chrome lets no program do it instead of you.
 
-The extension sees a tab only when you click it on that tab. It does not update itself while it is installed this way.
+The extension sees a tab only when you click it on that tab. The app refreshes the folder when it is updated, and the
+extension takes the new version over by itself: after its menu has been closed, if its editor is not open, or when Chrome is
+started again.
+
+**Without the app:** download `perecix-capture-extension-….zip` from the **Releases** page, unpack it into a folder that stays
+there, and choose that one. This way it does not update itself. If you change from this to the app's folder, Chrome takes them
+for two extensions: save the pictures you need from the earlier one, then remove it.
 
 ### Updating
 
@@ -126,7 +134,7 @@ npm install
 npx tauri dev                 # run
 npm run check && npm test     # check the interface
 npm run build && cargo test --workspace
-npm run build:extension       # the extension, into app/extension/dist
+npm run build:extension       # only the extension, into app/extension/dist
 ```
 
 **Trying the real app and the real extension** (they never see your screen or your own pictures):

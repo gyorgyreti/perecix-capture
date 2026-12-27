@@ -4,6 +4,7 @@ mod capture;
 mod commands;
 #[cfg(feature = "drive")]
 mod drive;
+mod extension;
 mod film;
 mod files;
 mod hotkeys;
@@ -111,6 +112,7 @@ pub fn run() {
             std::thread::spawn(move || {
                 windows::prepare_overlays(&h, capture_screen::monitors().len());
                 video::recover(&h);
+                extension::refresh(&h);
             });
             Ok(())
         })
@@ -160,6 +162,9 @@ pub fn run() {
             commands::preview_item,
             commands::preview_close,
             commands::notes_page,
+            commands::extension,
+            commands::extension_unpack,
+            commands::extension_show,
             tab::tab_look,
             tab::tab_drag_start,
             tab::tab_drag_end,

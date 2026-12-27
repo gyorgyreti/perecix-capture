@@ -53,6 +53,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("e_film_folder", "Ebbe a mappába nem lehet írni.", "This folder can't be written."),
     ("e_file", "A fájlt nem sikerült elmenteni.", "The file could not be saved."),
     ("e_gone", "Ez a kép már nincs meg.", "This picture is not there any more."),
+    ("e_extension", "A bővítményt nem sikerült kicsomagolni.", "The extension could not be unpacked."),
     ("e_update_check", "A frissítést nem sikerült megkeresni.", "Could not check for updates."),
     ("e_update_none", "Nincs új verzió.", "There is no new version."),
     ("e_update_install", "A frissítés nem sikerült.", "The update failed."),

@@ -1,11 +1,11 @@
 {
   "name": "perecix-capture",
   "private": true,
-  "version": "0.4.5",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && npm run build:extension",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "tauri": "tauri",
     "test": "node --import ./test/resolve.mjs --test 'test/*.test.ts'",

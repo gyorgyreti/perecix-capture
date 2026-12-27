@@ -57,6 +57,7 @@ for (const [i, c] of [[1, pictures.orders], [0, pictures.chart]] as const) {
   g.drawImage(c, 0, 0, c.width, Math.min(c.height, (c.width * r.h) / r.w), r.x, r.y, r.w, r.h);
 }
 
+const extensionFolder = info.platform === 'windows' ? 'C:\\Users\\sample\\AppData\\Roaming\\Perecix Capture\\Chrome extension' : '/Users/sample/Library/Application Support/Perecix Capture/Chrome extension';
 const calls: [string, unknown][] = [];
 Object.assign(window, { calls, emit });
 mockIPC(async (cmd, a) => {
@@ -64,6 +65,8 @@ mockIPC(async (cmd, a) => {
   if (!cmd.startsWith('plugin:')) calls.push([cmd, a instanceof Uint8Array ? a.length : a]);
   switch (cmd) {
     case 'get_info': return info;
+    case 'extension': return { folder: extensionFolder, ready: !!get('extension') };
+    case 'extension_unpack': return { folder: extensionFolder, ready: true };
     case 'set_settings': return (info = { ...info, settings: { ...info.settings, ...args.patch } });
     case 'start_view': return { name: get('view', 'library'), id: get('id') ? `2026-12/${get('id')}.pcapture` : null };
     case 'items': return items;

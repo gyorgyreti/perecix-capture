@@ -19,6 +19,8 @@
       if (m.state) now = m.state;
     };
     chrome.runtime.onMessage.addListener(hear);
+    // The background notices when the popup is closed.
+    chrome.runtime.connect();
     void chrome.runtime.sendMessage({ ask: true }).then((s: State) => (now = s ?? {}));
     return () => chrome.runtime.onMessage.removeListener(hear);
   });

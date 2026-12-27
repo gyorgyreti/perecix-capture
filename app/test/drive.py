@@ -371,6 +371,15 @@ def main():
             app.until("the library again", lambda: app.js("main", click("Settings")))
             app.until("the settings", lambda: app.js("main", "!!document.querySelector('.settings')"))
             app.shot("main", "settings")
+            unpacked = folder / "data" / "Chrome extension"
+            assert not unpacked.exists()
+            app.until("the extension's button", lambda: app.js("main", "(() => { const b = document.querySelector('.extension .btn.primary'); b?.click(); return !!b; })()"))
+            app.until("the steps", lambda: app.js("main", "document.querySelectorAll('.extension li').length === 3"))
+            assert json.loads((unpacked / "manifest.json").read_text())["manifest_version"] == 3
+            assert app.js("main", "document.querySelectorAll('.extension code')[1].textContent") == str(unpacked)
+            assert all((unpacked / f).is_file() for f in ("background.js", "popup.html", "editor.html", "_locales/hu/messages.json"))
+            app.shot("main", "settings-extension")
+            check("the Chrome extension is unpacked, and the steps are shown")
             app.js("main", "[...document.querySelectorAll('label')].find((l) => l.textContent.includes('Tab at the edge')).querySelector('input').click(), 1")
             app.until("the tab is hidden", lambda: not app.visible("tab"))
             app.until("the others know", lambda: not (folder / "data" / "tabs" / "capture.json").exists())
