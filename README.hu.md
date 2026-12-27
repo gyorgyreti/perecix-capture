@@ -14,7 +14,7 @@ GIF-be menti. Windowsra és macOS-re, Chrome-bővítménnyel. Magyarul és angol
 - `app/src` – a felület (Svelte + TypeScript); az `editor` mappában lévő szerkesztő ugyanaz az appban és a
   bővítményben, a videók vágója a `cutter` mappában van
 - `app/extension` – a Chrome-bővítmény; az appban is benne van, kérésre kicsomagolja
-- [perecix-common](https://github.com/gyorgyreti/perecix-common) – ami a Perecix appokban közös (a fül a képernyő szélén, a logó, a
+- [perecix-common](https://github.com/gyorgyreti/perecix-common) – ami a Perecix appokban közös (a fül a képernyő szélén, a főablak és a beállítások elemei, a logó, a
   színek, a frissítés, az indítás a rendszerrel), az külön tárhelyen van
 - `.github/workflows` – a GitHub ezekkel építi, próbálja ki és adja ki őket
 

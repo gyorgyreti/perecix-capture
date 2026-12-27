@@ -401,7 +401,7 @@ dependencies = [
 
 [[package]]
 name = "capture-core"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "serde",
@@ -412,7 +412,7 @@ dependencies = [
 
 [[package]]
 name = "capture-screen"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "block2",
  "objc2",
@@ -429,7 +429,7 @@ dependencies = [
 
 [[package]]
 name = "capture-video"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "block2",
  "capture-screen",
@@ -2874,7 +2874,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "perecix-capture"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "arboard",
  "block2",
@@ -2908,8 +2908,8 @@ dependencies = [
 
 [[package]]
 name = "perecix-desktop"
-version = "3.0.0"
-source = "git+https://github.com/gyorgyreti/perecix-common?tag=v3.0.0#c4f29e54159398af5d11bc94ceb9a849670ce3ca"
+version = "3.1.0"
+source = "git+https://github.com/gyorgyreti/perecix-common?tag=v3.1.0#dc480ce1098a005dafe16afac90b9fff89f9b5fd"
 dependencies = [
  "parking_lot",
  "serde",
@@ -2922,8 +2922,8 @@ dependencies = [
 
 [[package]]
 name = "perecix-tabs"
-version = "3.0.0"
-source = "git+https://github.com/gyorgyreti/perecix-common?tag=v3.0.0#c4f29e54159398af5d11bc94ceb9a849670ce3ca"
+version = "3.1.0"
+source = "git+https://github.com/gyorgyreti/perecix-common?tag=v3.1.0#dc480ce1098a005dafe16afac90b9fff89f9b5fd"
 dependencies = [
  "parking_lot",
  "serde",

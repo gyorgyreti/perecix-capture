@@ -1,5 +1,14 @@
 <script lang="ts">
   import { listen } from '@tauri-apps/api/event';
+  import AppWindow from 'perecix-common/AppWindow.svelte';
+  import Card from 'perecix-common/Card.svelte';
+  import Cards from 'perecix-common/Cards.svelte';
+  import Confirm from 'perecix-common/Confirm.svelte';
+  import EmptyState from 'perecix-common/EmptyState.svelte';
+  import MessageBar from 'perecix-common/MessageBar.svelte';
+  import NavItem from 'perecix-common/NavItem.svelte';
+  import NavTitle from 'perecix-common/NavTitle.svelte';
+  import Toolbar from 'perecix-common/Toolbar.svelte';
   import { onMount } from 'svelte';
   import { api, type AppItem } from '../lib/api';
   import { appHost } from '../lib/app-host';
@@ -15,6 +24,7 @@
 
   let items = $state.raw<AppItem[]>([]), loaded = $state(false), group = $state('all'), words = $state(''), span = $state<Span>('any');
   let menu = $state(''), naming = $state(''), asking = $state(''), problem = $state(''), files = $state<HTMLInputElement>();
+  let update = $state.raw<{ version: string } | null>(null), later = $state(false), installing = $state(false), percent = $state<number | null>(null), updateProblem = $state('');
 
   const apps = $derived(programs(items));
   const shown = $derived(byDay(found(items, group, words, span)));
@@ -34,8 +44,13 @@
   }
   onMount(() => {
     void refresh();
-    const off = listen('library', refresh);
-    return () => void off.then((f) => f());
+    void api.updatePending().then((v) => (update ??= v));
+    const offs = [
+      listen('library', refresh),
+      listen<{ version: string } | null>('update', (e) => { update = e.payload; later = false; }),
+      listen<number | null>('update-progress', (e) => (percent = e.payload)),
+    ];
+    return () => offs.forEach((o) => void o.then((f) => f()));
   });
 
   function dayName(day: number) {
@@ -62,6 +77,16 @@
       problem = t('failed');
     }
   }
+  async function install() {
+    installing = true;
+    updateProblem = '';
+    try {
+      await api.updateInstall();
+    } catch (e) {
+      updateProblem = typeof e === 'string' ? e : t('failed');
+    }
+    installing = false;
+  }
   const rename = (i: AppItem, name: string) => name.trim() && name.trim() !== i.name ? act(() => api.rename(i.id, name)) : (naming = '');
   async function chosen() {
     const f = files?.files?.[0];
@@ -84,47 +109,51 @@
   const focus = (n: HTMLInputElement) => n.select();
 </script>
 
-<svelte:window onkeydown={keydown} onpointerdown={(e) => menu && !(e.target as HTMLElement).closest('.menu, .dots') && (menu = '')} />
+<svelte:window onkeydown={keydown} ondragover={(e) => e.preventDefault()} ondrop={drop} onpointerdown={(e) => menu && !(e.target as HTMLElement).closest('.menu, .dots') && (menu = '')} />
 
-<div class="page">
-  <nav aria-label={t('views')}>
-    <div class="logo"><Logo /></div>
-    {#each groups as [id, name, icon, n], i (id)}
-      {#if i === 4}<h2>{t('apps')}</h2>{/if}
-      <button type="button" aria-pressed={page === 'library' && group === id} onclick={() => { group = id; turn('library'); }}><Icon name={icon} /><span class="name">{name}</span><span class="count">{n}</span></button>
+<AppWindow navLabel={t('views')}>
+  {#snippet logo()}<Logo />{/snippet}
+  {#snippet nav()}
+    {#each groups as [id, name, sign, n], i (id)}
+      {#if i === 4}<NavTitle text={t('apps')} />{/if}
+      <NavItem text={name} count={n} active={page === 'library' && group === id} onclick={() => { group = id; turn('library'); }}>{#snippet icon()}<Icon name={sign} />{/snippet}</NavItem>
     {/each}
-    <span class="gap"></span>
-    <button type="button" aria-pressed={page === 'settings'} onclick={() => turn('settings')}><Icon name="settings" /><span class="name">{t('settings')}</span></button>
-  </nav>
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <main ondragover={(e) => e.preventDefault()} ondrop={drop}>
-    {#if page === 'settings'}
-      <Settings />
-    {:else}
-      <div class="head">
-        <button type="button" class="btn primary" onclick={() => api.capture('bar', 0, true)}><Icon name="camera" />{t('newPicture')}</button>
-        <button type="button" class="btn" onclick={() => api.capture('video', 0, true)}><Icon name="video" />{t('newVideo')}</button>
-        <button type="button" class="btn" onclick={() => files?.click()}><Icon name="folder" />{t('openFile')}</button>
-        <button type="button" class="btn" onclick={() => api.capture('clipboard')}><Icon name="clipboard" />{t('openClipboard')}</button>
-        <span class="gap"></span>
+  {/snippet}
+  {#snippet foot()}
+    <NavItem text={t('settings')} active={page === 'settings'} onclick={() => turn('settings')}>{#snippet icon()}<Icon name="settings" />{/snippet}</NavItem>
+  {/snippet}
+  {#snippet messages()}
+    {#if update && !later}
+      <MessageBar><b>{t('updateReady', { v: update.version })}</b><br />{updateProblem || t('updateText')}
+        {#snippet buttons()}
+          {#if !installing}<button type="button" class="btn small" onclick={() => (later = true)}>{t('later')}</button>{/if}
+          <button type="button" class="btn small primary" disabled={installing} onclick={install}>{installing ? `${t('updating')} ${percent === null ? '' : `${percent}%`}` : t('updateNow')}</button>
+        {/snippet}
+      </MessageBar>
+    {/if}
+    {#if problem && page === 'library'}<MessageBar kind="bad">{problem}</MessageBar>{/if}
+  {/snippet}
+
+  {#if page === 'settings'}
+    <Settings found={(v) => { update = v; later = false; }} />
+  {:else}
+    <Toolbar>
+      <button type="button" class="btn primary" onclick={() => api.capture('bar', 0, true)}><Icon name="camera" />{t('newPicture')}</button>
+      <button type="button" class="btn" onclick={() => api.capture('video', 0, true)}><Icon name="video" />{t('newVideo')}</button>
+      <button type="button" class="btn" onclick={() => files?.click()}><Icon name="folder" />{t('openFile')}</button>
+      <button type="button" class="btn" onclick={() => api.capture('clipboard')}><Icon name="clipboard" />{t('openClipboard')}</button>
+      {#snippet end()}
         <input class="input" type="search" aria-label={t('search')} placeholder={t('search')} bind:value={words} />
         <select class="input" aria-label={t('when')} bind:value={span}>{#each SPANS as s (s)}<option value={s}>{spans[s]()}</option>{/each}</select>
-      </div>
-      {#if problem}<p class="error" role="alert">{problem}</p>{/if}
-      {#each shown as [day, list] (day)}
+      {/snippet}
+    </Toolbar>
+    {#each shown as [day, list] (day)}
+      <section>
         <h1>{dayName(day)}</h1>
-        <div class="grid">
+        <Cards>
           {#each list as i (i.id)}
-            <article>
+            <Card>
               <button type="button" class="picture" aria-label="{t('open')}: {i.name}" onclick={() => open(i.id)}><img src={api.thumb(i)} alt="" loading="lazy" draggable="false" />{#if i.film}<span class="length"><Icon name="play" size={11} />{clock(i.film.pictures / FPS)}</span>{/if}</button>
-              <div class="about">
-                {#if naming === i.id}
-                  <input class="input" aria-label={t('name')} value={i.name} {@attach focus} onblur={(e) => naming && rename(i, e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
-                {:else}
-                  <span class="words"><b title={i.name}>{i.name}</b><span class="muted">{[time(i.at), `${i.w} × ${i.h}`, source(i)].filter(Boolean).join(' · ')}</span></span>
-                  <button type="button" class="icon-btn dots" aria-label="{t('more')}: {i.name}" aria-expanded={menu === i.id} onclick={() => (menu = menu === i.id ? '' : i.id)}><Icon name="dots" /></button>
-                {/if}
-              </div>
               {#if menu === i.id}
                 <div class="menu">
                   <button type="button" onclick={() => { menu = ''; naming = i.id; }}><Icon name="edit" />{t('rename')}</button>
@@ -132,127 +161,37 @@
                   <button type="button" class="danger" onclick={() => { menu = ''; asking = i.id; }}><Icon name="trash" />{t('toTrash')}</button>
                 </div>
               {/if}
-              {#if asking === i.id}
-                <div class="ask" role="alertdialog" aria-label={t('toTrash')}>
-                  <p>{t('askTrash', { name: i.name })}</p>
-                  <div><button type="button" class="btn small" onclick={() => (asking = '')}>{t('cancel')}</button><button type="button" class="btn small danger" onclick={() => act(() => api.trash(i.id))}>{t('toTrash')}</button></div>
-                </div>
-              {/if}
-            </article>
+              {#snippet foot()}
+                {#if asking === i.id}
+                  <Confirm text={t('askTrash', { name: i.name })} yes={t('toTrash')} no={t('cancel')} onyes={() => act(() => api.trash(i.id))} onno={() => (asking = '')} />
+                {:else if naming === i.id}
+                  <input class="input name" aria-label={t('name')} value={i.name} {@attach focus} onblur={(e) => naming && rename(i, e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+                {:else}
+                  <span class="words"><b title={i.name}>{i.name}</b><span class="muted">{[time(i.at), `${i.w} × ${i.h}`, source(i)].filter(Boolean).join(' · ')}</span></span>
+                  <button type="button" class="icon-btn dots" aria-label="{t('more')}: {i.name}" aria-expanded={menu === i.id} onclick={() => (menu = menu === i.id ? '' : i.id)}><Icon name="dots" /></button>
+                {/if}
+              {/snippet}
+            </Card>
           {/each}
-        </div>
-      {:else}
-        {#if loaded}
-          <div class="empty">
-            {#if items.length}<p>{t(group === 'film' && !items.some((i) => i.film) ? 'noVideos' : 'noMatch')}</p>{:else}
-              <p><b>{t('noPictures')}</b></p>
-              <p class="muted">{t('noPicturesHint', { key: keyLabel(app.info.settings.hotkeys.area || app.info.settings.hotkeys.bar || 'ctrl+shift+1') })}</p>
-            {/if}
-          </div>
-        {/if}
-      {/each}
-    {/if}
-  </main>
-  <input bind:this={files} type="file" accept="image/*" hidden onchange={chosen} />
-</div>
+        </Cards>
+      </section>
+    {:else}
+      {#if loaded}
+        {#if items.length}<EmptyState text={t(group === 'film' && !items.some((i) => i.film) ? 'noVideos' : 'noMatch')} />
+        {:else}<EmptyState text={t('noPictures')} hint={t('noPicturesHint', { key: keyLabel(app.info.settings.hotkeys.area || app.info.settings.hotkeys.bar || 'ctrl+shift+1') })} />{/if}
+      {/if}
+    {/each}
+  {/if}
+</AppWindow>
+<input bind:this={files} type="file" accept="image/*" hidden onchange={chosen} />
 
 <style>
-  .page {
-    height: 100vh;
-    display: flex;
-  }
-  nav {
-    width: 220px;
-    flex: none;
-    padding: 14px 10px;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    border-right: 1px solid var(--nav-border);
-    background: var(--nav-bg);
-    color: var(--nav-text);
-  }
-  .logo {
-    padding: 2px 8px 16px;
-  }
-  nav h2 {
-    margin: 14px 10px 4px;
-    color: var(--nav-muted);
-    font-size: 12.5px;
-    font-weight: 600;
-  }
-  nav button {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 38px;
-    flex: none;
-    padding: 8px 10px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    text-align: left;
-  }
-  nav button:hover {
-    background: var(--nav-hover);
-  }
-  nav button[aria-pressed='true'] {
-    background: var(--nav-active);
-    color: var(--accent-ink);
-    font-weight: 600;
-  }
-  .name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .count {
-    font-size: 12.5px;
-    font-weight: 400;
-  }
-  .gap {
-    flex: 1;
-  }
-  main {
-    flex: 1;
-    min-width: 0;
-    overflow-y: auto;
-    padding: 18px 22px 40px;
-  }
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 20px;
-  }
-  .head .input {
-    height: 36px;
-  }
-  input[type='search'] {
-    flex: 1 1 190px;
-    max-width: 290px;
-  }
   h1 {
     margin: 0 0 10px;
     font-size: 15px;
   }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-    gap: 16px;
+  section {
     margin-bottom: 26px;
-  }
-  article {
-    position: relative;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--surface);
-  }
-  article:hover {
-    border-color: var(--border-strong);
   }
   .length {
     position: absolute;
@@ -276,7 +215,6 @@
     padding: 0;
     border: 0;
     border-bottom: 1px solid var(--border);
-    border-radius: 11px 11px 0 0;
     background: var(--stage);
     overflow: hidden;
   }
@@ -287,14 +225,7 @@
     object-fit: cover;
     object-position: top;
   }
-  .about {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 58px;
-    padding: 8px 8px 8px 13px;
-  }
-  .about .input {
+  .name {
     width: 100%;
     height: 34px;
     margin-left: -5px;
@@ -343,33 +274,5 @@
   }
   .menu .danger {
     color: var(--danger);
-  }
-  .ask {
-    position: absolute;
-    inset: 0;
-    padding: 14px;
-    border-radius: 11px;
-    background: var(--surface);
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 12px;
-    text-align: center;
-  }
-  .ask p {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-  .ask div {
-    display: flex;
-    justify-content: center;
-    gap: 6px;
-  }
-  .empty {
-    padding: 90px 0;
-    text-align: center;
-  }
-  .empty p {
-    margin: 0 0 6px;
   }
 </style>

@@ -16,7 +16,7 @@ computer.
   the cutter of the videos is in `cutter`
 - `app/extension`: the Chrome extension; the app has it inside, and unpacks it when it is asked to
 - [perecix-common](https://github.com/gyorgyreti/perecix-common): what the Perecix apps have in common (the tab at the edge of
-  the screen, the logo, the colours, updating, starting with the system) is in a repository of its own
+  the screen, the parts of the main window and the settings, the logo, the colours, updating, starting with the system) is in a repository of its own
 - `.github/workflows`: GitHub builds, tries and releases them with these
 
 ## Installing
