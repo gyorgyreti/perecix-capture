@@ -1,5 +1,7 @@
 // The Rust side's commands (app/src-tauri/src/commands.rs).
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import type { Drawn } from '../cutter/draws';
+import type { Laid } from '../cutter/layers';
 import type { Doc } from '../editor/doc';
 import type { Item, Settings as EditorSettings } from '../editor/host';
 
@@ -91,6 +93,8 @@ export interface FilmDoc {
   zoom: number;
   cuts: Part[];
   splits: number[];
+  /** Missing if it was saved before 1.1. */
+  draws?: Drawn[];
 }
 
 export interface View { name: 'library' | 'settings' | 'editor'; id: string | null }
@@ -139,7 +143,7 @@ export const api = {
   film: (id: string) => convertFileSrc(`@film/${id}`, 'capture'),
   filmFrame: (id: string, n: number, h: number) => convertFileSrc(`@frame/${n}/${h}/${id}`, 'capture'),
   filmStore: (id: string, doc: FilmDoc) => invoke<AppItem>('film_store', { id, doc }),
-  filmSave: (order: { id: string; keep: Part[]; gif: boolean; small: boolean; sound: boolean; name: string }) => invoke<{ name: string; size: number }>('film_save', { order }),
+  filmSave: (order: { id: string; keep: Part[]; gif: boolean; small: boolean; sound: boolean; name: string; over?: Laid[] }) => invoke<{ name: string; size: number }>('film_save', { order }),
   filmStop: (id: string) => invoke<void>('film_stop', { id }),
   filmShow: (id: string) => invoke<void>('film_show', { id }),
   /** `saved`: what was saved last, otherwise the recording itself. */

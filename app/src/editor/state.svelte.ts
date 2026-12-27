@@ -38,6 +38,8 @@ export class Editor {
   writing = $state<string | null>(null);
   /** Something is being set in the side panel: the writing does not end, although the field is left. */
   setting = false;
+  /** Goes on when the picture itself has changed (a video), so that it is drawn again. */
+  beat = $state(0);
   /** What a new text and a new bubble will be like; the sizes in points of the screen. */
   looks = $state.raw<Record<'text' | 'bubble', TextLook>>({ text: { size: TEXT_SIZES[1] }, bubble: { size: TEXT_SIZES[1] } });
   /** The fonts of this computer, once they were needed. */
@@ -243,6 +245,10 @@ export class Editor {
     if (this.doc) this.change(withShapes(this.doc, (l) => l.map((s) => (s.id === id ? f(s) : s))), tag && `${id}${tag}`);
   }
 
+  protected nextNumber() {
+    return nextStep(this.doc!);
+  }
+
   colorOf = (k: string) => this.color[k] ?? this.color.all ?? '#D43D2A';
 
   /** The new shape a tool makes, with the tool's settings. */
@@ -255,7 +261,7 @@ export class Editor {
     if (k === 'spot' && this.oval) s.oval = true;
     if (k === 'pen') s.pts = [[x, y]];
     if (isText(k)) Object.assign(s, { t: '' }, this.inPixels(this.looks[k]));
-    if (k === 'step') { s.t = nextStep(this.doc!); s.size = STEP_SIZES[this.size] * u; }
+    if (k === 'step') { s.t = this.nextNumber(); s.size = STEP_SIZES[this.size] * u; }
     if (k === 'cover') s.mode = this.cover;
     if (k === 'stamp') s.t = this.stamp;
     return s;
@@ -354,7 +360,7 @@ export class Editor {
 
   private addCopy(s: Shape) {
     const d = 14 * this.doc!.unit, copy = moveShape({ ...s, id: newId() }, d, d);
-    if (s.k === 'step') copy.t = nextStep(this.doc!);
+    if (s.k === 'step') copy.t = this.nextNumber();
     this.change(withShapes(this.doc!, (l) => [...l, copy]));
     this.sel = copy.id;
     return copy;

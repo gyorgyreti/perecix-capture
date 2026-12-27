@@ -485,6 +485,9 @@ function drawPicture(ctx: Ctx, s: Shape, assets: Assets, unit: number, scale: nu
   ctx.restore();
 }
 
+/** Blur and mosaic: this many pixels become one. */
+export const blockOf = (s: Shape, unit: number) => (s.mode === 'mosaic' ? 12 : 9) * unit;
+
 /**
  * Blur and mosaic: the covered part is first reduced to a few pixels, and only those are drawn back, so the original is
  * not in the saved picture.
@@ -492,7 +495,7 @@ function drawPicture(ctx: Ctx, s: Shape, assets: Assets, unit: number, scale: nu
 function drawVeil(ctx: Ctx, s: Shape, doc: Doc, assets: Assets) {
   const r = intersect(boxOf(s), doc.rect);
   if (!r) return;
-  const [x, y, w, h] = r, block = (s.mode === 'mosaic' ? 12 : 9) * doc.unit;
+  const [x, y, w, h] = r, block = blockOf(s, doc.unit);
   const nw = Math.max(1, Math.ceil(w / block)), nh = Math.max(1, Math.ceil(h / block));
   // Not smaller than a pixel of this sheet: the average of a block is taken in two steps.
   const k = 4, [mid, m] = canvas(nw * k, nh * k), [few, f] = canvas(nw, nh);
@@ -565,9 +568,12 @@ export function cutPart(doc: Doc, assets: Assets, area: Rect): { part: HTMLCanva
   return { part, taken };
 }
 
-/** Coverings are above every picture but under the drawings, whatever the order they were made in. */
+/**
+ * Coverings are above every picture but under the drawings, whatever the order they were made in. The full ones are above the
+ * others: a blur shows something of what is under it.
+ */
 export function drawOrder(doc: Doc): Shape[] {
-  const rank = (s: Shape) => (s.k === 'img' ? 0 : s.k === 'cover' ? 1 : s.k === 'hi' ? 2 : s.k === 'spot' ? 3 : 4);
+  const rank = (s: Shape) => (s.k === 'img' ? 0 : s.k === 'cover' ? (s.mode === 'blur' || s.mode === 'mosaic' ? 1 : 1.5) : s.k === 'hi' ? 2 : s.k === 'spot' ? 3 : 4);
   return doc.shapes.filter((s) => s.k !== 'hole').sort((a, b) => rank(a) - rank(b));
 }
 
@@ -588,6 +594,9 @@ function drawContent(ctx: Ctx, doc: Doc, assets: Assets, scale: number, part: 'a
     } else clipped(ctx, s.clip, () => (isText(s.k) ? drawText : drawShape)(ctx, s, doc));
   }
 }
+
+/** Only what is drawn, on whatever the canvas has. */
+export const drawOnly = (ctx: Ctx, doc: Doc) => drawContent(ctx, doc, new Map(), 1);
 
 // ---- The whole
 

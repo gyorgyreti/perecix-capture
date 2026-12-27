@@ -1,23 +1,39 @@
 <script lang="ts">
-  // A recorded video: parts can be taken out of it and put back, and what is left is saved as MP4 or GIF. The recording
-  // itself is never changed.
+  // A recorded video: parts can be taken out of it and put back, it can be drawn on, and what is left is saved as MP4 or
+  // GIF. The recording itself is never changed.
   import { onMount, untrack } from 'svelte';
+  import { moveShape, readDoc } from '../editor/doc';
+  import { blobOf, thumbnail } from '../editor/export';
+  import Panel from '../editor/Panel.svelte';
+  import { renderSaved, type Assets } from '../editor/render';
+  import Stage from '../editor/Stage.svelte';
+  import { toAsset } from '../editor/state.svelte';
+  import Tools from '../editor/Tools.svelte';
   import { api, type AppItem, type FilmDoc } from '../lib/api';
+  import { load } from '../lib/app-host';
   import { app } from '../lib/info.svelte';
   import Icon from '../lib/Icon.svelte';
+  import type { Key } from '../lib/messages';
   import Logo from '../lib/Logo.svelte';
   import { clock, FPS } from '../lib/time';
   import { t, ui } from '../lib/ui.svelte';
+  import { kept, length } from './cuts';
+  import { lasting } from './draws';
+  import { TOOLS } from './pen.svelte';
   import SavePanel from './SavePanel.svelte';
   import { jobs } from './saving.svelte';
   import { Film } from './state.svelte';
+  import Strips from './Strips.svelte';
   import Timeline from './Timeline.svelte';
 
   let { item, library, open, ready }: { item: AppItem; library: () => void; open: (id: string) => void; ready: (flush: () => Promise<void>) => void } = $props();
 
   let f = $state.raw<Film | null>(null), broken = $state(false), panel = $state(false), menu = $state(false), asking = $state(false), problem = $state('');
   let toast = $state.raw<{ item: AppItem; at: string } | null>(null), copied = $state(false), toasting = 0, video = $state<HTMLVideoElement>(), head = $state<HTMLElement>();
-  let loaded = $state(false);
+  /** The place of the player: as large as fits, but not larger than the recording. */
+  const size = $derived(`aspect-ratio: ${item.w} / ${item.h}; width: min(100cqw, ${item.w}px, 100cqh * ${item.w / item.h})`);
+  let loaded = $state(false), stage = $state<Stage>();
+  const pen = $derived(f?.pen), drawn = $derived(pen?.drawn ?? null);
 
   const mac = app.info.platform === 'macos', cmd = (k: string, shift = false) => (mac ? `${shift ? '⇧' : ''}⌘${k}` : `Ctrl+${shift ? 'Shift+' : ''}${k}`);
 
@@ -44,6 +60,30 @@
     // Only once: the time changes all the while it plays.
     untrack(() => film.go(film.t));
   });
+  // What is drawn lies on a copy of the picture that the player shows, so it is taken anew with every picture.
+  $effect(() => {
+    if (!pen || !video) return;
+    const p = pen, v = video, look = () => p.see(v);
+    let id = 0;
+    const next = () => (id = v.requestVideoFrameCallback(() => { look(); next(); }));
+    next();
+    v.addEventListener('seeked', look);
+    v.addEventListener('loadeddata', look);
+    return () => {
+      v.cancelVideoFrameCallback(id);
+      v.removeEventListener('seeked', look);
+      v.removeEventListener('loadeddata', look);
+    };
+  });
+  $effect(() => {
+    if (pen?.needed && video) untrack(() => pen!.see(video!));
+  });
+  $effect(() => {
+    if (!f) return;
+    f.c;
+    f.t;
+    untrack(() => pen!.follow());
+  });
 
   const tenths = (n: number) => {
     const d = Math.floor((n * 10) / FPS + 1e-6);
@@ -57,7 +97,15 @@
     problem = '';
     const at = f.t;
     try {
-      toast = { item: await api.filmPicture(item.id, at), at: tenths(at) };
+      const shapes = f.pen.doc!.shapes;
+      let made = await api.filmPicture(item.id, at);
+      if (shapes.length) {
+        // They stay drawings there too: they can be changed in the picture editor.
+        const { doc, assets } = await picture(made.id), next = { ...doc, shapes, unit: f.unit };
+        await api.part(made.id, 'thumb.png', await thumbnail(next, assets));
+        made = await api.store(made.id, next, [doc.base.asset], [made.w, made.h]);
+      }
+      toast = { item: made, at: tenths(at) };
       copied = false;
       clearTimeout(toasting);
       toasting = window.setTimeout(() => (toast = null), 10_000);
@@ -66,8 +114,14 @@
       problem = t('failed');
     }
   }
+  async function picture(id: string) {
+    const o = await load(id), assets: Assets = new Map();
+    for (const [name, blob] of o.assets) assets.set(name, await toAsset(blob));
+    return { doc: readDoc(o.doc)!, assets };
+  }
   async function copyFrame() {
-    await api.copy(new Blob([await api.asset(toast!.item.id, 'base')], { type: 'image/png' }));
+    const { doc, assets } = await picture(toast!.item.id);
+    await api.copy(await blobOf(renderSaved(doc, assets), 'image/png'));
     copied = true;
   }
   async function remove() {
@@ -85,15 +139,40 @@
     }
   }
 
+  /** `false`: it is not about a drawing. */
+  function penKey(k: string, c: boolean, e: KeyboardEvent, target: HTMLElement): boolean {
+    const p = pen!, s = p.shape;
+    if (c) {
+      if (k === 'v' && p.on) void api.pasted().then((q) => p.paste(q.text ?? undefined));
+      else if (s && k === 'c') p.copyShape();
+      else if (s && k === 'd') p.duplicate();
+      else return false;
+      return true;
+    }
+    if (k === 'd' && !e.altKey) p.on ? p.end() : p.begin();
+    else if (!s || f!.sel || f!.cut) return false;
+    else if (k === 'delete' || k === 'backspace') p.remove();
+    else if (k === 'enter' && (s.k === 'text' || s.k === 'bubble') && !target.closest('button')) void stage?.write(s.id);
+    else if (k.startsWith('arrow') && target.tagName !== 'INPUT') {
+      const n = (e.shiftKey ? 10 : 1) * p.doc!.unit, d = { arrowleft: [-n, 0], arrowright: [n, 0], arrowup: [0, -n], arrowdown: [0, n] }[k]!;
+      p.reshape(s.id, (q) => moveShape(q, d[0], d[1]), 'nudge');
+    } else return false;
+    return true;
+  }
   function keydown(e: KeyboardEvent) {
     if (!f || broken) return;
     const target = e.target as HTMLElement, k = e.key.toLowerCase(), c = mac ? e.metaKey : e.ctrlKey;
     if (k === 'escape') {
       if (asking || menu || panel) asking = menu = panel = false;
-      else f.clear();
+      else if (f.sel || f.cut) f.clear();
+      else if (f.pen.writing) f.pen.stopWriting();
+      else if (f.pen.sel) f.pen.sel = null;
+      else if (f.pen.tool !== 'cursor') f.pen.pick('cursor');
+      else f.pen.end();
       return;
     }
-    if (target.closest('input:not([type=range]):not([type=checkbox])') || asking) return;
+    if (target.closest('input:not([type=range]):not([type=checkbox]), textarea') || asking) return;
+    if (penKey(k, c, e, target)) return e.preventDefault();
     const film = f;
     let act: (() => unknown) | undefined;
     if (c) {
@@ -122,7 +201,7 @@
     act();
   }
   const middle = $derived.by(() => {
-    const p = f?.sel ?? f?.cut;
+    const p = f?.sel ?? f?.cut ?? drawn?.at;
     return f && p ? Math.max(0, Math.min(100, (((p[0] + p[1]) / 2 - f.view) / f.span) * 100)) : 50;
   });
   const running = $derived(jobs[item.id]?.state === 'run');
@@ -155,30 +234,40 @@
     </span>
   </header>
 
-  <main>
-    {#if broken}
-      <p>{t('noVideo')}</p>
-    {:else if f}
-      <div class={['stage', !loaded && 'empty']} style="aspect-ratio: {item.w} / {item.h}; width: min(100cqw, {item.w}px, 100cqh * {item.w / item.h})">
-        <!-- svelte-ignore a11y_media_has_caption, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-        <video bind:this={video} src={api.film(item.id)} preload="auto" playsinline disablepictureinpicture onloadeddata={() => (loaded = true)} onerror={() => video?.getAttribute('src') && (broken = true)} onclick={() => f!.toggle()}></video>
-        {#if f.left}<div class="left"><span>{t('leftOut')}</span></div>{/if}
-      </div>
-    {/if}
-    {#if toast}
-      <div class="toast" role="status">
-        <img src={api.thumb(toast.item)} alt="" />
-        <b>{t('frameSaved')}</b><span class="muted">{t('frameSavedHint', { at: toast.at })}</span>
-        <div><button type="button" class="btn" onclick={() => open(toast!.item.id)}><Icon name="edit" />{t('edit')}</button><button type="button" class="btn" onclick={copyFrame}><Icon name="copy" />{t(copied ? 'copied' : 'copy')}</button></div>
-      </div>
-    {/if}
-    {#if asking}
-      <div class="ask" role="alertdialog" aria-label={t('deleteVideo')}>
-        <p>{t('askTrash', { name: item.name })}</p>
-        <div><button type="button" class="btn" onclick={() => (asking = false)}>{t('cancel')}</button><button type="button" class="btn danger" onclick={remove}>{t('toTrash')}</button></div>
-      </div>
-    {/if}
-  </main>
+  <div class="body">
+    {#if pen?.on && !broken}<Tools ed={pen} groups={TOOLS} />{/if}
+    <main>
+      {#if broken}
+        <p>{t('noVideo')}</p>
+      {:else if f}
+        <div class={['stage', !loaded && 'empty']} style={size}>
+          <!-- svelte-ignore a11y_media_has_caption, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+          <video bind:this={video} src={api.film(item.id)} preload="auto" playsinline disablepictureinpicture onloadeddata={() => (loaded = true)} onerror={() => video?.getAttribute('src') && (broken = true)} onclick={() => f!.toggle()}></video>
+        </div>
+        {#if f.pen.on || f.c.draws.length}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class={['over', f.pen.on && 'draws', !(f.pen.needed && f.pen.ready) && 'away']} onpointerdowncapture={() => { if (f!.playing) f!.go(f!.t); f!.clear(); }}>
+            <Stage bind:this={stage} ed={f.pen} film />
+          </div>
+        {/if}
+        {#if f.left}<div class="left"><div style={size}><span>{t('leftOut')}</span></div></div>{/if}
+      {/if}
+      {#if toast}
+        <div class="toast" role="status">
+          <img src={api.thumb(toast.item)} alt="" />
+          <b>{t('frameSaved')}</b><span class="muted">{t('frameSavedHint', { at: toast.at })}</span>
+          <div><button type="button" class="btn" onclick={() => open(toast!.item.id)}><Icon name="edit" />{t('edit')}</button><button type="button" class="btn" onclick={copyFrame}><Icon name="copy" />{t(copied ? 'copied' : 'copy')}</button></div>
+        </div>
+      {/if}
+      {#if asking}
+        <div class="ask" role="alertdialog" aria-label={t('deleteVideo')}>
+          <p>{t('askTrash', { name: item.name })}</p>
+          <div><button type="button" class="btn" onclick={() => (asking = false)}>{t('cancel')}</button><button type="button" class="btn danger" onclick={remove}>{t('toTrash')}</button></div>
+        </div>
+      {/if}
+    </main>
+    {#if pen?.on && !broken}<Panel ed={pen} {stage} />{/if}
+  </div>
 
   {#if f && !broken}
     <section aria-label={t('cutter')}>
@@ -189,6 +278,7 @@
         <span class="time"><b>{tenths(f.t)}</b><span class="muted">{t('finished')}: <strong>{clock(f.finished / FPS)}</strong>, {t('originally')}: {clock(f.all / FPS)}</span></span>
         <button type="button" class="btn" onclick={() => f!.split()}><Icon name="split" />{t('splitHere')}<kbd>S</kbd></button>
         <button type="button" class="btn" onclick={frame}><Icon name="camera" />{t('saveFrame')}<kbd>K</kbd></button>
+        <button type="button" class="btn draw" aria-pressed={f.pen.on} onclick={() => (f!.pen.on ? f!.pen.end() : f!.pen.begin())}><Icon name="edit" />{t('drawOn')}<kbd>D</kbd></button>
         <hr />
         <button type="button" class="icon-btn" aria-label={t('zoomOut')} title="{t('zoomOut')} (−)" onclick={() => f!.zoomTo(f!.zoom / 1.5)}><Icon name="minus" size={18} /></button>
         <input type="range" min="0" max="100" aria-label={t('magnify')} value={f.most > 1 ? (Math.log(f.zoom) / Math.log(f.most)) * 100 : 0} oninput={(e) => f!.zoomTo(f!.most ** (Number(e.currentTarget.value) / 100))} />
@@ -196,6 +286,7 @@
         <button type="button" class="btn whole" title="0" onclick={() => f!.zoomTo(1)}>{t('wholeVideo')}</button>
       </div>
       <Timeline {f} {seconds} />
+      {#if f.c.draws.length}<Strips {f} />{/if}
       <div class="under">
         {#if f.sel}
           <div class="act" style="--at: {middle}%"><span>{t('selected')}: <b>{seconds(f.sel[1] - f.sel[0])}</b></span>
@@ -207,7 +298,12 @@
             <button type="button" class="btn primary" onclick={() => f!.back()}><Icon name="again" />{t('putBack')}<kbd>Del</kbd></button>
             <button type="button" class="btn" onclick={() => f!.playJoin(f!.cut!)}><Icon name="play" />{t('playJoin')}</button>
             <button type="button" class="icon-btn" aria-label={t('clearSelection')} title="{t('clearSelection')} (Esc)" onclick={() => f!.clear()}><Icon name="x" /></button></div>
-        {:else}<p class="muted">{t('cutHint')}</p>{/if}
+        {:else if drawn}
+          <div class="act" style="--at: {middle}%"><span>{t(drawn.s.k as Key)}: <b>{seconds(length(kept(f.c.cuts, f.all, drawn.at)))}</b></span>
+            {#if drawn.at[0] > 0 || drawn.at[1] < f.all}<button type="button" class="btn" onclick={() => f!.keep({ ...f!.c, draws: lasting(f!.c.draws, drawn.s.id, [0, f!.all]) })}>{t('allAlong')}</button>{/if}
+            <button type="button" class="btn" onclick={() => f!.pen.remove()}><Icon name="trash" />{t('remove')}<kbd>Del</kbd></button>
+            <button type="button" class="icon-btn" aria-label={t('clearSelection')} title="{t('clearSelection')} (Esc)" onclick={() => (f!.pen.sel = null)}><Icon name="x" /></button></div>
+        {:else}<p class="muted">{t(!f.pen.on ? 'cutHint' : f.pen.tool === 'cover' ? 'coverAllAlong' : 'drawHint')}</p>{/if}
       </div>
     </section>
   {/if}
@@ -296,9 +392,15 @@
   .danger {
     color: var(--danger);
   }
+  .body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
   main {
     position: relative;
     flex: 1;
+    min-width: 0;
     min-height: 0;
     display: flex;
     align-items: center;
@@ -325,14 +427,30 @@
     height: 100%;
     object-fit: contain;
   }
+  .over,
   .left {
     position: absolute;
     inset: 0;
     display: flex;
+    pointer-events: none;
+  }
+  .draws {
+    pointer-events: auto;
+  }
+  .away {
+    visibility: hidden;
+  }
+  /* As the player under it. */
+  .left {
     align-items: center;
     justify-content: center;
+  }
+  .left div {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
     background: rgba(20, 24, 28, 0.55);
-    pointer-events: none;
   }
   .left span {
     padding: 8px 14px;
@@ -452,6 +570,11 @@
   input[type='range'] {
     width: 96px;
   }
+  .draw[aria-pressed='true'] {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
   .whole {
     border-color: transparent;
     padding: 0 10px;
@@ -461,8 +584,14 @@
     .tools kbd {
       display: none;
     }
+    /* The two buttons beside it do the same. */
     input[type='range'] {
-      width: 72px;
+      display: none;
+    }
+  }
+  @media (max-width: 960px) {
+    .time span {
+      display: none;
     }
   }
   .under {

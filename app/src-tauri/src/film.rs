@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use capture_core::library::move_file;
 use capture_core::{names, Item, Meta};
-use capture_video::{Export, Trouble};
+use capture_video::{Export, Over, Trouble, What};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::http::{header, Response, StatusCode};
@@ -51,6 +51,49 @@ pub struct Order {
     /// Empty: that of the item.
     #[serde(default)]
     pub name: String,
+    /// What is drawn on it, the lowest first.
+    #[serde(default)]
+    pub over: Vec<Laid>,
+}
+
+/// One thing over the video, as `app/src/cutter/layers.ts` made it.
+#[derive(Debug, Deserialize)]
+pub struct Laid {
+    pub from: u64,
+    pub to: u64,
+    pub hides: bool,
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+    /// drawn | blur | mosaic
+    pub kind: String,
+    #[serde(default)]
+    pub block: f64,
+    /// The name its picture was sent with before (`item_part`).
+    #[serde(default)]
+    pub part: String,
+}
+
+/// Takes the pictures that were sent for it, so they don't stay in the memory whatever happens next.
+fn over(app: &AppHandle, o: &Order) -> Result<Vec<Over>, String> {
+    let st = app.state::<App>();
+    let mut parts = st.parts.lock();
+    let mut out = Vec::with_capacity(o.over.len());
+    let mut lost = false;
+    for l in &o.over {
+        let what = match l.kind.as_str() {
+            "blur" => What::Blur,
+            "mosaic" => What::Mosaic,
+            _ => What::Drawn(parts.remove(&(o.id.clone(), l.part.clone())).unwrap_or_else(|| {
+                lost = true;
+                Vec::new()
+            })),
+        };
+        out.push(Over { from: l.from, to: l.to, hides: l.hides, x: l.x, y: l.y, w: l.w, h: l.h, block: l.block, what });
+    }
+    // Something that should be covered would be seen.
+    if lost { Err(st.tr("e_film")) } else { Ok(out) }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -66,6 +109,7 @@ fn text(e: impl std::fmt::Display) -> String {
 
 pub fn save(app: &AppHandle, o: &Order) -> Result<Saved, String> {
     let st = app.state::<App>();
+    let over = over(app, o)?;
     let (from, item) = (st.library().film(&o.id).map_err(|_| st.tr("e_gone"))?, st.library().get(&o.id).map_err(text)?);
     let dir = state::film_folder(app, &st.settings.lock().clone());
     let name = Some(names::clean(&o.name)).filter(|n| !n.is_empty()).unwrap_or(item.name);
@@ -84,7 +128,7 @@ pub fn save(app: &AppHandle, o: &Order) -> Result<Saved, String> {
     if let Some(old) = st.films.saving.lock().insert(o.id.clone(), stop.clone()) {
         old.store(true, Ordering::Relaxed);
     }
-    let e = Export { keep: o.keep.clone(), gif: o.gif, width: o.small.then_some(if o.gif { SMALL_GIF } else { SMALL }), sound: o.sound };
+    let e = Export { keep: o.keep.clone(), gif: o.gif, width: o.small.then_some(if o.gif { SMALL_GIF } else { SMALL }), sound: o.sound, over };
     let mut told = Instant::now();
     let done = capture_video::export(&from, &e, &part, &mut |p| {
         if told.elapsed() > Duration::from_millis(100) || p >= 1.0 {

@@ -86,7 +86,7 @@ fn recorded_cut_and_saved() {
 
     // Without 0.5 to 2 seconds, and half as large.
     let pictures = got.pictures;
-    let e = Export { keep: kept(pictures, &[(15, 60)], None), gif: false, width: Some(320), sound: true };
+    let e = Export { keep: kept(pictures, &[(15, 60)], None), gif: false, width: Some(320), sound: true, over: vec![] };
     let (cut, mut steps) = (dir.join("cut.mp4"), Vec::new());
     export(&file, &e, &cut, &mut |p| {
         steps.push(p);
@@ -106,10 +106,40 @@ fn recorded_cut_and_saved() {
 
     // The whole of it is only copied; without sound it is not.
     let same = dir.join("same.mp4");
-    export(&file, &Export { keep: vec![(0, pictures)], gif: false, width: None, sound: true }, &same, &mut |_| true).unwrap();
+    export(&file, &Export { keep: vec![(0, pictures)], gif: false, width: None, sound: true, over: vec![] }, &same, &mut |_| true).unwrap();
     assert_eq!(std::fs::read(&same).unwrap(), std::fs::read(&file).unwrap());
-    export(&file, &Export { keep: vec![(0, 30)], gif: false, width: None, sound: false }, &same, &mut |_| true).unwrap();
+    export(&file, &Export { keep: vec![(0, 30)], gif: false, width: None, sound: false, over: vec![] }, &same, &mut |_| true).unwrap();
     assert!(!info(&same).unwrap().sound);
+
+    // Drawn on: a blue cover and a mosaic, each for a part of the time, one of them over the cut. The rest is as it was.
+    let blue = Picture { w: 100, h: 80, data: [20, 40, 220, 255].repeat(100 * 80) }.png();
+    let place = |from, to, x, y, what| Over { from, to, hides: true, x, y, w: 100, h: 40, block: 9.0, what };
+    let over = vec![place(70, 90, 300, 180, What::Mosaic), place(10, 65, 20, 340, What::Drawn(blue))];
+    let drawn = dir.join("drawn.mp4");
+    export(&file, &Export { width: None, over: over.clone(), ..e.clone() }, &drawn, &mut |_| true).unwrap();
+    let was = |n| picture(&file, n).unwrap();
+    for (n, from, covered) in [(9, 9, false), (10, 10, true), (14, 14, true), (15, 60, true), (19, 64, true), (20, 65, false)] {
+        let p = picture(&drawn, n).unwrap();
+        for (x, y) in [(24, 344), (70, 360), (116, 376)] {
+            near(&p, x, y, if covered { [20, 40, 220] } else { [30, 60, 200] });
+        }
+        near(&p, 10, 330, [30, 60, 200]);
+        near(&p, 630, 390, [240, 240, 240]);
+        assert_eq!(was(from).w, p.w);
+    }
+    // Where two colours met there is one block of their average.
+    // The edge between two colours is at 320, in the middle of a block from 317 to 325.
+    let edge = |p: &Picture| p.data[(190 * W + 318) * 4..][..5 * 4].chunks_exact(4).map(|q| q[0]).collect::<Vec<_>>();
+    let (a, b) = (edge(&picture(&drawn, 30).unwrap()), edge(&was(75)));
+    println!("across an edge: {b:?} became {a:?}");
+    assert!(a.iter().max().unwrap() - a.iter().min().unwrap() < 30 && b.iter().max().unwrap() - b.iter().min().unwrap() > 100);
+    // The whole of it is not only copied if something is drawn on it, and a drawing on a part that is cut out does not count.
+    let all_of_it = Export { keep: vec![(0, pictures)], gif: false, width: None, sound: true, over };
+    export(&file, &all_of_it, &same, &mut |_| true).unwrap();
+    near(&picture(&same, 40).unwrap(), 70, 360, [20, 40, 220]);
+    let late = vec![Over { from: pictures, to: pictures + 9, ..all_of_it.over[0].clone() }];
+    export(&file, &Export { over: late, ..all_of_it }, &same, &mut |_| true).unwrap();
+    assert_eq!(std::fs::read(&same).unwrap(), std::fs::read(&file).unwrap());
 
     let gif = dir.join("cut.gif");
     export(&file, &Export { gif: true, ..e.clone() }, &gif, &mut |_| true).unwrap();

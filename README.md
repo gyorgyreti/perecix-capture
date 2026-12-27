@@ -13,7 +13,7 @@ computer.
   AVFoundation, on Windows Windows.Graphics.Capture, WASAPI and Media Foundation), and makes the GIF
 - `app/src-tauri`: the app (Tauri 2): selecting on the frozen screen, hotkeys, tray icon, library, update
 - `app/src`: the interface (Svelte + TypeScript); the editor in `editor` is the same in the app and in the extension,
-  the cutter of the videos is in `cutter`
+  the cutter of the videos is in `cutter`, and draws on them with the same editor
 - `app/extension`: the Chrome extension; the app has it inside, and unpacks it when it is asked to
 - [perecix-common](https://github.com/gyorgyreti/perecix-common): what the Perecix apps have in common (the tab at the edge of
   the screen, the parts of the main window and the settings, the logo, the colours, updating, starting with the system) is in a repository of its own
@@ -106,20 +106,25 @@ Others can be chosen, or turned off, in **Settings → Shortcuts**.
 - **In the cutter** drag along the frames and take the selected part out. The yellow
   selection can be moved by its middle and made longer or shorter by its two ends. The green handles cut off the beginning and the end.
   What was taken out stays there striped: click it and put it back. The original recording never changes.
+- **Drawing on the video:** press Draw, choose a tool of the picture editor (arrow, frame, text, step, cover and the others) and
+  draw on the stopped video. Every drawing has a strip under the time line: drag its ends to set when it is seen, or its
+  middle to move it. A new one is seen for five seconds, a cover all through the video; a cover does not follow what moves.
+  The drawings get onto the video when it is saved, and can be changed any time.
 - **Saving:** MP4 or GIF, in the original size or smaller, the whole or only the selected part, into the chosen folder
   (`Videos/Perecix Capture`, on a Mac `Movies/Perecix Capture`). A file that is already there is never overwritten.
-- **In the library** a video is two files with the same name: the recording (`.mp4`) and its cuts (`.pcapture`). The recording
-  also holds what you have cut out, so send the saved video to others.
+- **In the library** a video is two files with the same name: the recording (`.mp4`), and its cuts and drawings (`.pcapture`). The
+  recording also holds what you have cut out or covered, so send the saved video to others.
 
 | In the cutter | |
 |---|---|
 | Space | play, stop |
 | ← → | a frame; with Shift a second |
 | Home, End | the beginning and the end of the finished video |
-| I, O | the beginning and the end of the selection |
-| Delete | takes out the selection, or puts back the picked part |
+| I, O | the beginning and the end of the selection, or of the selected drawing |
+| Delete | takes out the selection, puts back the picked part, or removes the selected drawing |
 | S | split here |
-| K | saves the frame as a picture |
+| D | draw on the video, and back; Esc also goes back |
+| K | saves the frame as a picture, with the drawings on it |
 | + − 0 | zoom; also Ctrl (Cmd) with the wheel |
 | Ctrl+Z, Ctrl+Shift+Z | undo, redo |
 | Ctrl+S | save |

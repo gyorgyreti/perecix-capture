@@ -1,7 +1,8 @@
 //! Records the screen with sound, cuts the recording, and saves it as MP4 or GIF.
 //!
 //! What is the same on both systems is here, in plain Rust: the clock (`record.rs`), putting the sounds together
-//! (`track.rs`), the marks of the clicks and the sizes (`pixels.rs`), the cuts (`export.rs`) and the GIF (`gif.rs`).
+//! (`track.rs`), the marks of the clicks and the sizes (`pixels.rs`), the cuts (`export.rs`),
+//! what is drawn on it (`paint.rs`) and the GIF (`gif.rs`).
 //! `mac/` and `win/` only do what the system has to: they see the screen, hear the sound, and write and read MP4 (H.264 and
 //! AAC) with the system's own encoders, so none is shipped with the app.
 //!
@@ -10,6 +11,7 @@
 
 mod export;
 mod gif;
+mod paint;
 mod pixels;
 mod record;
 mod sample;
@@ -30,6 +32,7 @@ use std::path::Path;
 use capture_screen::{Monitor, Picture, Rect, Window};
 
 pub use export::{export, kept, Export};
+pub use paint::{Over, What};
 /// For tests: where the mouse button is down on the sample screen.
 pub use sample::PRESSED;
 pub use record::{Made, Options, Recorder, Status};

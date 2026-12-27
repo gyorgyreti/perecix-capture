@@ -27,7 +27,7 @@
   const put = (patch: Partial<typeof s>) => set({ film: { ...s, ...patch } });
   const size = (n: number) => (n < MB / 10 ? `${Math.max(1, Math.round(n / 1024))} kB` : `${n < 10 * MB ? (n / MB).toLocaleString(document.documentElement.lang, { maximumFractionDigits: 1 }) : Math.round(n / MB)} MB`);
 
-  const start = () => void save({ id: f.item.id, keep, gif: s.gif, small, sound: s.sound, name });
+  const start = () => void save({ id: f.item.id, keep, gif: s.gif, small, sound: s.sound, name }, { draws: f.c.draws, w: f.item.w, h: f.item.h, unit: f.unit });
   async function folder(then?: () => void) {
     use(await api.filmFolder());
     then?.();
