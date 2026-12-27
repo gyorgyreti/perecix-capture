@@ -79,8 +79,9 @@ fn recorded_cut_and_saved() {
     println!("flashes at {seen:?} / 30 s, beeps at {heard:?} / 50 s");
     // A busy machine may miss a flash, as it is seen in three pictures only. A beep is never lost.
     assert!(seen.len() >= 2 && seen.len() <= heard.len() + 1 && heard.len() >= 3);
+    // Nor is it always seen at its beginning: it lasts for a tenth of a second.
     for s in &seen {
-        assert!(heard.iter().any(|h| (h / 50.0 - s / 30.0).abs() < 0.09), "a flash without a beep: {seen:?} {heard:?}");
+        assert!(heard.iter().any(|h| (-0.06..0.14).contains(&(s / 30.0 - h / 50.0))), "a flash without a beep: {seen:?} {heard:?}");
     }
 
     // Without 0.5 to 2 seconds, and half as large.
