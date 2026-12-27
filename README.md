@@ -66,14 +66,15 @@ The app sits in the tray (on a Mac in the menu bar).
 
 Others can be chosen, or turned off, in **Settings → Shortcuts**.
 
-- **While selecting** the screen is frozen. The arrow keys move the selection by a pixel, with Shift they change its size;
-  Enter takes it, Esc cancels.
+- **While selecting** the screen is frozen. The picture is taken when you release the button, and Esc cancels. If you turn off
+  **Finish as soon as an area is selected** in the settings, the selection can still be adjusted: the arrow keys move it by a
+  pixel, with Shift they change its size, and Enter takes it.
 - **The tab** at the edge of the screen offers the same when the mouse is over it, and opens the main window. Drag it to any
   edge of any screen; it lands exactly where you see it while dragging, and the tabs of the other Perecix apps make room for it (one it has only pushed aside springs back). It can be hidden in the settings.
 - **The notes of Perecix Notes** are left out of the pictures. This can be turned off, and with **a window** one note can
   still be taken.
-- **After it** a small preview appears in the corner: copy, save, edit, or drag it into another program. The settings can
-  open the editor at once, or put the picture on the clipboard without anything else.
+- **After it** the editor opens. The settings can show a small preview in the corner instead (copy, save, edit, or drag it into
+  another program), or put the picture on the clipboard without anything else.
 - **In the editor** everything can be changed later too, also after saving. Drag an earlier picture from the strip at the
   bottom onto the picture: it stays where you drop it, or goes beside the picture on one of the four labels. If it hangs over
   the edge, everything grows to hold it, and what is empty then is transparent (shown with grey squares). **Text** can have any

@@ -78,7 +78,7 @@ pub struct Settings {
     /// png | jpg | webp | pdf
     pub format: String,
     pub pattern: String,
-    /// preview | editor | copy
+    /// editor | preview | copy
     pub after: String,
     pub also_copy: bool,
     /// The selection is done when the button is released.
@@ -105,9 +105,9 @@ impl Default for Settings {
             folder: String::new(),
             format: "png".into(),
             pattern: names::DEFAULT_PATTERN.into(),
-            after: "preview".into(),
+            after: "editor".into(),
             also_copy: false,
-            quick: false,
+            quick: true,
             delay: 5,
             pdf_notes: false,
             leave_notes: true,
@@ -156,7 +156,7 @@ impl Settings {
         pick(&mut self.language, &["system", "hu", "en"]);
         pick(&mut self.theme, &["system", "light", "dark"]);
         pick(&mut self.format, &["png", "jpg", "webp", "pdf"]);
-        pick(&mut self.after, &["preview", "editor", "copy"]);
+        pick(&mut self.after, &["editor", "preview", "copy"]);
         self.hotkeys.retain(|k, _| ACTIONS.iter().any(|a| a.0 == k));
         for (action, key) in ACTIONS {
             self.hotkeys.entry(action.into()).or_insert_with(|| key.into());
@@ -192,8 +192,16 @@ mod tests {
     #[test]
     fn an_older_file_is_read() {
         let s: Settings = serde_json::from_value(json!({ "theme": "dark" })).unwrap();
-        assert_eq!((s.theme.as_str(), s.number, s.after.as_str()), ("dark", 1, "preview"));
+        assert_eq!((s.theme.as_str(), s.number, s.after.as_str()), ("dark", 1, "editor"));
+        assert!(s.quick && !s.also_copy);
         assert!(s.leave_notes && s.tab.visible && s.video.sound && !s.video.microphone);
         assert_eq!(s.clone().sanitized().hotkey("video"), "ctrl+shift+7");
+    }
+
+    #[test]
+    fn what_was_chosen_stays() {
+        let s: Settings = serde_json::from_value(json!({ "after": "preview", "quick": false, "also_copy": true })).unwrap();
+        let s = s.sanitized();
+        assert_eq!((s.after.as_str(), s.quick, s.also_copy), ("preview", false, true));
     }
 }

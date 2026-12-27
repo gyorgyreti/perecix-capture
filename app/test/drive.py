@@ -101,7 +101,7 @@ def sample(folder):
     pictures = folder / "pictures"
     settings = folder / "data" / "settings.json"
     off = dict.fromkeys(["area", "window", "screen", "again", "bar", "clipboard", "video"], "")
-    settings.write_text(json.dumps({"language": "en", "theme": "light", "folder": str(pictures), "hotkeys": off}))
+    settings.write_text(json.dumps({"language": "en", "theme": "light", "folder": str(pictures), "hotkeys": off, "after": "preview", "quick": False}))
     at = {"x": 60, "y": 60, "w": W * (1 if MAC else SCALE), "h": H * (1 if MAC else SCALE)}
     (folder / "sample" / "screens.json").write_text(json.dumps({
         "monitors": [{"id": 1, "rect": at, "scale": SCALE if MAC else 1, "zoom": SCALE, "main": True}],
@@ -379,6 +379,21 @@ def main():
             assert json.loads(settings.read_text())["theme"] == "dark"
             app.shot("main", "settings-dark")
             check("settings are saved")
+
+            # As it is after the installation: ready when the button is released, and the editor opens.
+            app.js("main", "window.__TAURI_INTERNALS__.invoke('set_settings', { patch: { after: 'editor', quick: true } }), 1")
+            app.until("the settings of a new installation", lambda: (lambda s: s["after"] == "editor" and s["quick"])(json.loads(settings.read_text())))
+            if app.visible("preview"):  # of an earlier picture
+                app.js("preview", "window.__TAURI_INTERNALS__.invoke('preview_close'), 1")
+                app.until("the earlier preview is gone", lambda: not app.visible("preview"))
+            before = len(saved())
+            app.ask(start="area")
+            app.until("the overlay", lambda: app.visible("overlay-0"))
+            app.js("overlay-0", drag((120, 100), (420, 300)))
+            app.until("the picture without Enter", lambda: len(saved()) == before + 1)
+            app.until("the editor", lambda: app.visible("main") and app.js("main", "!document.querySelector('.settings') && document.querySelector('main canvas')?.width > 0"))
+            assert not app.visible("overlay-0") and not app.visible("preview")
+            check("an area is captured at once, and the editor opens")
         finally:
             neighbour.close()
             app.p.stdin.close()
@@ -632,7 +647,7 @@ def real():
         (folder / "data").mkdir()
         pictures = folder / "pictures"
         off = dict.fromkeys(["area", "window", "screen", "again", "bar", "clipboard", "video"], "")
-        (folder / "data" / "settings.json").write_text(json.dumps({"language": "en", "folder": str(pictures), "hotkeys": off, "also_copy": True}))
+        (folder / "data" / "settings.json").write_text(json.dumps({"language": "en", "folder": str(pictures), "hotkeys": off, "also_copy": True, "after": "preview", "quick": False}))
         other = subprocess.Popen([sys.executable, "-c", WINDOW], stdout=subprocess.PIPE, text=True)
         x, y, w, h, SCALE = map(int, other.stdout.readline().split())
         time.sleep(1)
