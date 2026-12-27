@@ -129,8 +129,9 @@
   };
 </script>
 
-<div class={['rows', open >= 0 && 'more']} role="group" aria-label={t('drawings')} bind:this={box}>
-  <div class="all" bind:this={all} style="width: {width}px; height: {f.c.draws.length * ROW + (open < 0 ? 0 : OPEN - ROW)}px">
+<div class="rows" role="group" aria-label={t('drawings')} bind:this={box}>
+  <!-- There is always room for a selected one: if this became lower when nothing is selected, the picture would grow under the pointer that just began to draw. -->
+  <div class="all" bind:this={all} style="width: {width}px; height: {f.c.draws.length * ROW + OPEN - ROW}px">
     {#each f.c.draws as d, i (d.s.id)}
       {const [a, b] = $derived([Math.max(-TAPER, px(d.at[0])), Math.min(width + TAPER, px(d.at[1]))])}
       {const on = $derived(i === open)}
@@ -179,25 +180,18 @@
     /* As the time line above, with room for a point at its very beginning. */
     padding: 0 14px;
     /* Four rows, and a bit of the next one shows that there are more. */
-    max-height: 158px;
+    max-height: 185px;
     overflow: hidden auto;
     scrollbar-width: thin;
-  }
-  .more {
-    max-height: 185px;
   }
   /* On a lower window the picture needs the room. */
   @media (max-height: 800px) {
     .rows {
-      max-height: 84px;
-    }
-    .more {
       max-height: 111px;
     }
   }
   @media (max-height: 640px) {
-    .rows,
-    .more {
+    .rows {
       max-height: 72px;
     }
   }

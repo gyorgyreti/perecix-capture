@@ -649,7 +649,8 @@ def film():
             first, later, moved, faint, away = (colors(n) for n in (5, 30, 34, 37, 45))
             dark, red = lambda c: max(c) < 60, lambda c: c[0] > c[1] + 60 and c[0] > c[2] + 60
             assert dark(first[0]) and dark(later[0]) and not red(first[1]) and red(later[1]) and min(later[2]) > 180 and not red(later[3]) and red(moved[3]) and not red(moved[1]), (first, later, moved)
-            assert moved[3][1] + 40 < faint[3][1] < away[3][1] - 10 and not red(away[3]) and dark(away[0]), (moved, faint, away)
+            # Its lower edge: where the upper one is, the sample has something red itself later.
+            assert red(moved[2]) and moved[2][1] + 40 < faint[2][1] < away[2][1] - 10 and min(away[2]) > 180 and dark(away[0]), (moved, faint, away)
             assert film.read_bytes() == whole.read_bytes(), "the recording was changed"
             for p in {*saved()} - before | {trial, trial.with_suffix(".mp4")}:
                 p.unlink()
