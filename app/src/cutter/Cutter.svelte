@@ -91,6 +91,7 @@
     f.c;
     f.t;
     f.playing;
+    pen!.on;
     pen!.sel;
     untrack(() => pen!.follow());
   });

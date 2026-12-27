@@ -67,11 +67,12 @@ export class Pen extends Editor {
     this.beat++;
   }
   /**
-   * The document has what is drawn on the picture that is seen now. While the video stands, all of the selected one is seen,
-   * also where it is just appearing. It stays selected where it is not seen: its row still shows its points.
+   * The document has what is drawn on the picture that is seen now. While the video stands and is drawn on, all of them
+   * are seen fully, also where they are just appearing. The selected one stays selected where it is not seen: its row still
+   * shows its points.
    */
   follow() {
-    const film = this.#film, now = () => seenAt(film.c.draws, film.t).map((d) => lookAt(d, film.t, !film.playing && d.s.id === this.sel));
+    const film = this.#film, now = () => seenAt(film.c.draws, film.t).map((d) => lookAt(d, film.t, !film.playing && this.on));
     if (this.writing && !now().some((s) => s.id === this.writing)) this.stopWriting();
     const shapes = now(), was = this.doc!.shapes;
     if (shapes.length !== was.length || shapes.some((s, i) => s !== was[i])) this.doc = { ...this.doc!, shapes };
