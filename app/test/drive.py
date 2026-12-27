@@ -576,7 +576,7 @@ def film():
             assert end > one[1] / 30, end
             check("it plays over the cut to the end")
 
-            key("Home"), shift("ArrowRight"), key("d")
+            key("Home"), key("d")
             app.until("the tools", lambda: app.js("main", "!!document.querySelector('.over.draws .stage')"))
             over = """(() => {
               const s = document.querySelector('.over .stage'), r = document.querySelector('video').getBoundingClientRect(), at = (type, x, y) => s.dispatchEvent(new PointerEvent(type, { clientX: r.left + r.width * x, clientY: r.top + r.height * y, button: 0, pointerId: 1, bubbles: true }));
@@ -588,32 +588,35 @@ def film():
             draws = lambda n: app.until(f"{n} drawings are saved", lambda: (lambda d: d if len(d) == n else None)(doc()["draws"]))
             there("main", "Cover"), put((.1, .1), (.4, .4))
             pictures_in = draws(1)[0]["at"][1]
+            # The arrow keys would move the selected drawing.
+            def onwards(n):
+                now = lambda: app.js("main", "Math.floor(document.querySelector('video').currentTime * 30 + .01)")
+                to = now() + n
+                for _ in range(n):
+                    app.js("main", "document.querySelector('.play').nextElementSibling.click(), 1")
+                app.until(f"picture {to}", lambda: now() == to)
+            onwards(30)
             there("main", "Frame"), put((.5, .5), (.9, .9))
             cover, frame = draws(2)
-            assert cover["s"]["k"] == "cover" and cover["at"][0] == 0 and frame["s"]["k"] == "rect" and frame["at"] == [30, min(pictures_in, frame["at"][1])], (cover, frame)
+            assert cover["s"]["k"] == "cover" and cover["at"] == [0, pictures_in] and "in" not in cover, cover
+            assert frame["s"]["k"] == "rect" and frame["at"] == [30, pictures_in] and frame["in"] == "fade", frame
+            there("main", "At once")
+            app.until("it appears at once", lambda: "in" not in doc()["draws"][1])
             app.shot("main", "cutter-drawing")
-            app.js("main", """(() => {
-              const b = document.querySelectorAll('.strips button')[1], r = b.getBoundingClientRect(), at = (type, x) => b.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: r.top + 9, button: 0, pointerId: 1, bubbles: true }));
-              b.setPointerCapture = () => {};
-              at('pointerdown', r.right - 2); at('pointermove', r.right - r.width * .2); at('pointerup', r.right - r.width * .2);
-              return true;
-            })()""")
-            shorter = app.until("its strip is shorter", lambda: (lambda at: at if at[1] < frame["at"][1] else None)(doc()["draws"][1]["at"]))
-            assert shorter[0] == 30 and shorter[1] > 40, shorter
-            check("drawn on, and the strip of a drawing sets when it is seen")
+            check("drawn on, from where the video is until its end")
 
-            # It moves to the top right while it is seen; the frame stays selected.
-            key("m")
-            assert app.until("its first point", lambda: doc()["draws"][1].get("keys"))[0]["t"] == 30
-            # The arrow keys would move the drawing now.
-            for _ in range(4):
-                app.js("main", "document.querySelector('.play').nextElementSibling.click(), 1")
-            app.until("four pictures later", lambda: "Drag the drawing" in words("main"))
+            # It moves to the top right, and then it disappears.
+            onwards(4)
+            app.until("four pictures later", lambda: "There is no point here" in words("main"))
             put((.6, .5), (.6, .3))
-            keys = app.until("its second point", lambda: (lambda k: k if len(k) == 2 else None)(doc()["draws"][1]["keys"]))
-            assert keys[1]["t"] == 34 and keys[1]["s"]["y1"] < keys[0]["s"]["y1"] - 20 and abs(keys[1]["s"]["x1"] - keys[0]["s"]["x1"]) < 2, keys
+            keys = app.until("its second point", lambda: (lambda k: k if len(k) == 2 else None)(doc()["draws"][1].get("keys", [])))
+            assert [k["t"] for k in keys] == [30, 34] and keys[1]["s"]["y1"] < keys[0]["s"]["y1"] - 20 and abs(keys[1]["s"]["x1"] - keys[0]["s"]["x1"]) < 2, keys
             app.shot("main", "cutter-moving")
-            check("a drawing moves from point to point")
+            onwards(4), key("e")
+            gone = app.until("it disappears", lambda: (lambda d: d if d["at"][1] < pictures_in else None)(doc()["draws"][1]))
+            assert gone["at"] == [30, 39] and gone["out"] == "fade" and len(gone["keys"]) == 2, gone
+            app.shot("main", "cutter-disappears")
+            check("a drawing moves from point to point, and disappears")
 
             key("Escape"), key("Escape"), key("Escape")
             app.until("the tools are away", lambda: not app.js("main", "!!document.querySelector('.over.draws')"))
@@ -643,9 +646,11 @@ def film():
                   window.seen = [at(.25, .25), at(.7, .5), at(.7, .7), at(.7, .3)];
                 })().catch((e) => (window.seen = String(e))), 1""" % (json.dumps(f"{trial.parent.name}/{trial.name}"), n))
                 return app.until("its colours", lambda: app.js("main", "window.seen"))
-            first, later, moved = colors(5), colors(30), colors(36)
+            first, later, moved, faint, away = (colors(n) for n in (5, 30, 34, 37, 45))
             dark, red = lambda c: max(c) < 60, lambda c: c[0] > c[1] + 60 and c[0] > c[2] + 60
             assert dark(first[0]) and dark(later[0]) and not red(first[1]) and red(later[1]) and min(later[2]) > 180 and not red(later[3]) and red(moved[3]) and not red(moved[1]), (first, later, moved)
+            # Its lower edge: where the upper one is, the sample has something red itself later.
+            assert red(moved[2]) and moved[2][1] + 40 < faint[2][1] < away[2][1] - 10 and min(away[2]) > 180 and dark(away[0]), (moved, faint, away)
             assert film.read_bytes() == whole.read_bytes(), "the recording was changed"
             for p in {*saved()} - before | {trial, trial.with_suffix(".mp4")}:
                 p.unlink()

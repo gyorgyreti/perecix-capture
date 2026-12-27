@@ -65,6 +65,9 @@ export interface Shape {
   shade?: Shadow;
   /** Opacity, in percents. */
   op?: number;
+  /** Only on a video, while it appears or disappears: how much of it is seen (0 to 1), and how much of an arrow is drawn. Never saved. */
+  show?: number;
+  part?: number;
   /** Where the bubble points. */
   tail?: Point;
   mode?: CoverMode;

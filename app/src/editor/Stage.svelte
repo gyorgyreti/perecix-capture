@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { Point, Zone } from './doc';
+  import type { Point, Shape, Zone } from './doc';
   export interface Dragged {
     x: number;
     y: number;
@@ -8,8 +8,9 @@
     /** Its size, if it is known: then it is shown where it will land. */
     size?: { w: number; h: number };
   }
-  /** The way of something that moves, on the picture: its lines, and the places with a number. */
+  /** The way of something that moves, on the picture: its lines, the places with a number, and what it is like there, seen faintly. */
   export interface Way {
+    ghosts: Shape[];
     lines: Point[][];
     stops: { p: Point; name: string; on: boolean }[];
   }
@@ -19,7 +20,7 @@
   import { tick, untrack } from 'svelte';
   import { t } from '../lib/ui.svelte';
   import Icon from '../lib/Icon.svelte';
-  import { bendOf, contentToOut, corners, intersect, landing, layout, moveShape, outToContent, withShapes, type Doc, type Rect, type Shape } from './doc';
+  import { bendOf, contentToOut, corners, intersect, landing, layout, moveShape, outToContent, withShapes, type Doc, type Rect } from './doc';
   import { cursorOf, dragHandle, handles, hits, shapeAt, straightened, type Handle } from './hit';
   import { boxOf, render } from './render';
   import type { Drawing, Editor } from './state.svelte';
@@ -87,7 +88,7 @@
   let frame = 0;
   $effect(() => {
     ed.beat;
-    const doc = ed.doc, look = { scale: z * dpr, x: -at[0] / z, y: -at[1] / z }, w = Math.round(W * dpr), h = Math.round(H * dpr), lay = l;
+    const ghosts = (!playing && way?.ghosts) || [], doc = ed.doc && ghosts.length ? { ...ed.doc, shapes: [...ghosts, ...ed.doc.shapes] } : ed.doc, look = { scale: z * dpr, x: -at[0] / z, y: -at[1] / z }, w = Math.round(W * dpr), h = Math.round(H * dpr), lay = l;
     cancelAnimationFrame(frame);
     if (!sheet || !doc || !lay || !w || !h) return;
     const c = sheet, assets = ed.assets;

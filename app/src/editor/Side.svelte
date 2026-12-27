@@ -1,5 +1,6 @@
 <script lang="ts">
   // The settings of the chosen tool or shape.
+  import type { Snippet } from 'svelte';
   import Icon from '../lib/Icon.svelte';
   import type { Key } from '../lib/messages';
   import { t } from '../lib/ui.svelte';
@@ -13,7 +14,7 @@
   import Swatches from './Swatches.svelte';
   import { isText } from './text';
 
-  let { ed, write }: { ed: Editor; write: (id: string) => void } = $props();
+  let { ed, write, first }: { ed: Editor; write: (id: string) => void; first?: Snippet } = $props();
   const s = $derived(ed.shape), k = $derived(ed.kind), doc = $derived(ed.doc!), unit = $derived(doc.unit);
   const size = $derived(savedSize(doc));
   const levels = ['thin', 'medium', 'thick'] as const;
@@ -46,8 +47,9 @@
 
 <div>
   <h2>{t(k as Key)}</h2>
-  <p class="muted">{t(`${k}Hint` as Key)}</p>
+  {#if !first}<p class="muted">{t(`${k}Hint` as Key)}</p>{/if}
 </div>
+{@render first?.()}
 
 {#if isColored(k)}
   <div>

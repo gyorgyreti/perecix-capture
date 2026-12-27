@@ -17,14 +17,12 @@
   import Logo from '../lib/Logo.svelte';
   import { clock, FPS } from '../lib/time';
   import { t, ui } from '../lib/ui.svelte';
-  import { kept, length } from './cuts';
-  import { lasting } from './draws';
-  import { EASES, trailOf } from './motion';
+  import { EASES, plain, samePlace, stands, trailOf } from './motion';
   import { TOOLS } from './pen.svelte';
+  import Rows from './Rows.svelte';
   import SavePanel from './SavePanel.svelte';
   import { jobs } from './saving.svelte';
   import { Film } from './state.svelte';
-  import Strips from './Strips.svelte';
   import Timeline from './Timeline.svelte';
 
   let { item, library, open, ready }: { item: AppItem; library: () => void; open: (id: string) => void; ready: (flush: () => Promise<void>) => void } = $props();
@@ -35,13 +33,14 @@
   const size = $derived(`aspect-ratio: ${item.w} / ${item.h}; width: min(100cqw, ${item.w}px, 100cqh * ${item.w / item.h})`);
   let loaded = $state(false), stage = $state<Stage>();
   const pen = $derived(f?.pen), drawn = $derived(pen?.drawn ?? null);
-  /** The way of the selected drawing, if it moves. */
+  /** Where the selected drawing is at its points, and the way between them. */
   const way = $derived.by(() => {
-    const trail = f && pen!.on && !f.playing && drawn && trailOf(drawn, 14 * f.unit), at = pen?.keys?.findIndex((k) => k.t === f!.t) ?? -1;
-    return trail ? { lines: trail.lines, stops: trail.stops.map(({ p, n }) => ({ p, name: n.map((i) => i + 1).join(', '), on: n.includes(at) })) } : null;
+    if (!f || !pen!.on || f.playing || !drawn || pen!.writing) return null;
+    const trail = trailOf(drawn, 14 * f.unit), which = pen!.stop?.which, at = which === 'in' ? 0 : which, now = pen!.shape;
+    // A covering would hide the picture, and a spotlight darken it, once more for every point.
+    const ghosts = drawn.s.k === 'cover' || drawn.s.k === 'spot' ? [] : trail.looks.filter((s) => !now || !samePlace(s, now)).slice(0, 12);
+    return { lines: trail.lines, stops: trail.stops.map(({ p, n }) => ({ p, name: n.map((i) => i + 1).join(', '), on: n.some((i) => i === at) })), ghosts: ghosts.map((s) => ({ ...s, show: 0.28 })) };
   });
-  /** What to do after the first point. */
-  const tip = $derived(pen?.on && !f!.playing && pen.keys?.length === 1 ? t(Math.abs(pen.keys[0].t - f!.t) < 3 ? 'motionFirst' : 'motionSecond') : '');
   const easeNames = { soft: 'easeSoft', even: 'easeEven', jump: 'easeJump' } as const;
 
   const mac = app.info.platform === 'macos', cmd = (k: string, shift = false) => (mac ? `${shift ? '⇧' : ''}⌘${k}` : `Ctrl+${shift ? 'Shift+' : ''}${k}`);
@@ -91,6 +90,9 @@
     if (!f) return;
     f.c;
     f.t;
+    f.playing;
+    pen!.on;
+    pen!.sel;
     untrack(() => pen!.follow());
   });
 
@@ -106,7 +108,7 @@
     problem = '';
     const at = f.t;
     try {
-      const shapes = f.pen.doc!.shapes;
+      const shapes = f.pen.doc!.shapes.map(plain);
       let made = await api.filmPicture(item.id, at);
       if (shapes.length) {
         // They stay drawings there too: they can be changed in the picture editor.
@@ -159,11 +161,12 @@
       return true;
     }
     if (k === 'd' && !e.altKey) p.on ? p.end() : p.begin();
-    else if (!s || f!.sel || f!.cut) return false;
-    // While a section is picked it does nothing: only a point or the whole drawing can be removed.
-    else if (k === 'delete' || k === 'backspace') p.key >= 0 ? p.removeKey() : p.section >= 0 || p.remove();
-    else if (k === 'm' && !e.altKey) p.keys ? p.stopMoving() : p.startMoving();
-    else if (k === 'p' && !e.altKey) p.addKey();
+    else if (!p.drawn || f!.sel || f!.cut) return false;
+    // Where it has no point it does nothing: the whole drawing is removed in the side panel.
+    else if (k === 'delete' || k === 'backspace') p.removeStop();
+    else if (k === 'e' && !e.altKey) p.disappear();
+    else if (k === 'p' && !e.altKey) p.addStop();
+    else if (!s) return false;
     else if (k === 'enter' && (s.k === 'text' || s.k === 'bubble') && !target.closest('button')) void stage?.write(s.id);
     else if (k.startsWith('arrow') && target.tagName !== 'INPUT') {
       const n = (e.shiftKey ? 10 : 1) * p.doc!.unit, d = { arrowleft: [-n, 0], arrowright: [n, 0], arrowup: [0, -n], arrowdown: [0, n] }[k]!;
@@ -178,7 +181,6 @@
       if (asking || menu || panel) asking = menu = panel = false;
       else if (f.sel || f.cut) f.clear();
       else if (f.pen.writing) f.pen.stopWriting();
-      else if (f.pen.marked) f.pen.unmark();
       else if (f.pen.sel) f.pen.sel = null;
       else if (f.pen.tool !== 'cursor') f.pen.pick('cursor');
       else f.pen.end();
@@ -214,14 +216,43 @@
     act();
   }
   const middle = $derived.by(() => {
-    const keys = pen?.keys, i = pen?.key ?? -1, s = pen?.section ?? -1;
-    const p = f?.sel ?? f?.cut ?? (keys && i >= 0 ? [keys[i].t, keys[i].t] : keys && s >= 0 ? [keys[s].t, keys[s + 1].t] : drawn?.at);
+    const p = f?.sel ?? f?.cut;
     return f && p ? Math.max(0, Math.min(100, (((p[0] + p[1]) / 2 - f.view) / f.span) * 100)) : 50;
   });
   const running = $derived(jobs[item.id]?.state === 'run');
 </script>
 
 <svelte:window onkeydown={keydown} onpointerdown={(e) => !(e.target as HTMLElement).closest('.pop') && (menu = false)} />
+
+<!-- The point of the selected drawing at the red line, in the side panel. -->
+{#snippet point()}
+  {const p = $derived(pen!), d = $derived(drawn!), stop = $derived(p.stop), hides = $derived(d.s.k === 'cover')}
+  <div class="point">
+    {#if stop}
+      <p><i>{#if stop.which === 'out'}<Icon name="x" size={13} />{:else}{stop.which === 'in' ? 1 : stop.which + 1}{/if}</i><b>{t(stop.which === 'in' ? 'appears' : stop.which === 'out' ? 'disappears' : 'placed')}</b><span class="muted">{tenths(stop.t)}</span></p>
+      {#if hides && typeof stop.which === 'string'}<p class="muted">{t('coverAtOnce')}</p>
+      {:else if stop.which === 'in'}
+        {@render choice('howIn', [[undefined, 'atOnce'], ['fade', 'fading'], ...(d.s.k === 'arrow' ? [['draw', 'beingDrawn'] as ['draw', Key]] : [])], d.in, (v) => p.setIn(v as 'fade'))}
+      {:else if stop.which === 'out'}
+        {@render choice('howOut', [[undefined, 'atOnce'], ['fade', 'fading']], d.out, (v) => p.setOut(v as 'fade'))}
+      {/if}
+      {#if p.leaving >= 0}
+        {#if stands(d, p.leaving)}<p class="muted">{t('standsHint')}</p>
+        {:else}{@render choice('wayNext', EASES.map((e) => [e, easeNames[e]]), d.keys![p.leaving].ease, (v) => p.setEase(v as 'soft'))}{/if}
+      {:else if stop.which !== 'out'}
+        {#if stop.which !== 'in'}<p class="muted">{t('lastPlace')}</p>{:else if d.at[1] === f!.all}<p class="muted">{t('tillEnd')}</p>{/if}
+      {/if}
+    {:else if p.seen}<p class="muted">{t('noPoint')}</p>
+    {:else}
+      <p class="muted">{t('notHere')}</p>
+      <button type="button" class="btn danger" onclick={() => p.remove()}><Icon name="trash" />{t('remove')}</button>
+    {/if}
+  </div>
+{/snippet}
+{#snippet choice(name: Key, all: [string | undefined, Key][], now: string | undefined, pick: (v: string | undefined) => void)}
+  <h3 class="label">{t(name)}</h3>
+  <div class="two" role="group" aria-label={t(name)}>{#each all as [v, text] (text)}<button type="button" aria-pressed={now === v} onclick={() => pick(v)}>{t(text)}</button>{/each}</div>
+{/snippet}
 
 <div class="cutter">
   <header bind:this={head}>
@@ -264,7 +295,6 @@
             <Stage bind:this={stage} ed={f.pen} film playing={f.playing} {way} />
           </div>
         {/if}
-        {#if tip}<p class="tip" role="status">{tip}</p>{/if}
         {#if f.left}<div class="left"><div style={size}><span>{t('leftOut')}</span></div></div>{/if}
       {/if}
       {#if toast}
@@ -281,7 +311,7 @@
         </div>
       {/if}
     </main>
-    {#if pen?.on && !broken}<Panel ed={pen} {stage} />{/if}
+    {#if pen?.on && !broken}<Panel ed={pen} {stage} first={drawn ? point : undefined} />{/if}
   </div>
 
   {#if f && !broken}
@@ -301,7 +331,7 @@
         <button type="button" class="btn whole" title="0" onclick={() => f!.zoomTo(1)}>{t('wholeVideo')}</button>
       </div>
       <Timeline {f} {seconds} />
-      {#if f.c.draws.length}<Strips {f} />{/if}
+      {#if f.c.draws.length}<Rows {f} time={tenths} />{/if}
       <div class="under">
         {#if f.sel}
           <div class="act" style="--at: {middle}%"><span>{t('selected')}: <b>{seconds(f.sel[1] - f.sel[0])}</b></span>
@@ -313,33 +343,7 @@
             <button type="button" class="btn primary" onclick={() => f!.back()}><Icon name="again" />{t('putBack')}<kbd>Del</kbd></button>
             <button type="button" class="btn" onclick={() => f!.playJoin(f!.cut!)}><Icon name="play" />{t('playJoin')}</button>
             <button type="button" class="icon-btn" aria-label={t('clearSelection')} title="{t('clearSelection')} (Esc)" onclick={() => f!.clear()}><Icon name="x" /></button></div>
-        {:else if pen!.key >= 0}
-          {const i = $derived(pen!.key)}
-          <div class="act" style="--at: {middle}%"><span><b>{t('keyName', { n: i + 1 })}</b>, {tenths(f.t)}</span>
-            <button type="button" class="icon-btn" aria-label={t('keyBefore')} title={t('keyBefore')} disabled={!i} onclick={() => f!.pen.toKey(f!.pen.sel!, i - 1)}><Icon name="back" size={18} /></button>
-            <button type="button" class="icon-btn" aria-label={t('keyAfter')} title={t('keyAfter')} disabled={i >= pen!.keys!.length - 1} onclick={() => f!.pen.toKey(f!.pen.sel!, i + 1)}><Icon name="forth" size={18} /></button>
-            <button type="button" class="btn" onclick={() => f!.pen.removeKey()}><Icon name="trash" />{t('keyRemove')}<kbd>Del</kbd></button>
-            <button type="button" class="icon-btn" aria-label={t('clearSelection')} title="{t('clearSelection')} (Esc)" onclick={() => f!.pen.unmark()}><Icon name="x" /></button></div>
-        {:else if pen!.section >= 0}
-          {const i = $derived(pen!.section)}
-          {const [from, to] = $derived([pen!.keys![i], pen!.keys![i + 1]])}
-          <div class="act wide" style="--at: {middle}%"><span><b>{t('sectionName', { a: i + 1, b: i + 2 })}</b>, {seconds(to.t - from.t)}</span>
-            {#if pen!.stands}<span class="muted">{t('standsHint')}</span>
-            {:else}
-              <div class="two" role="group" aria-label={t('easeKind')}>{#each EASES as e (e)}<button type="button" aria-pressed={from.ease === e} onclick={() => f!.pen.setEase(e)}>{t(easeNames[e])}</button>{/each}</div>
-            {/if}
-            <button type="button" class="btn" onclick={() => f!.playPart([from.t, to.t + 1])}><Icon name="play" />{t('play')}</button>
-            <button type="button" class="icon-btn" aria-label={t('clearSelection')} title="{t('clearSelection')} (Esc)" onclick={() => f!.pen.unmark()}><Icon name="x" /></button></div>
-        {:else if drawn}
-          <div class="act wide" style="--at: {middle}%"><span>{t(drawn.s.k as Key)}: <b>{seconds(length(kept(f.c.cuts, f.all, drawn.at)))}</b></span>
-            {#if drawn.keys}
-              <button type="button" class="btn primary" onclick={() => f!.pen.addKey()}>{t('keyAdd')}<kbd>P</kbd></button>
-              <button type="button" class="btn" onclick={() => f!.pen.stopMoving()}>{t('motionOff')}<kbd>M</kbd></button>
-            {:else}<button type="button" class="btn primary" title={t('motionHint')} onclick={() => f!.pen.startMoving()}><Icon name="motion" />{t('motion')}<kbd>M</kbd></button>{/if}
-            {#if drawn.at[0] > 0 || drawn.at[1] < f.all}<button type="button" class="btn" onclick={() => f!.keep({ ...f!.c, draws: lasting(f!.c.draws, drawn.s.id, [0, f!.all]) })}>{t('allAlong')}</button>{/if}
-            <button type="button" class="btn" onclick={() => f!.pen.remove()}><Icon name="trash" />{t('remove')}<kbd>Del</kbd></button>
-            <button type="button" class="icon-btn" aria-label={t('clearSelection')} title="{t('clearSelection')} (Esc)" onclick={() => (f!.pen.sel = null)}><Icon name="x" /></button></div>
-        {:else}<p class="muted">{t(!f.pen.on ? 'cutHint' : f.pen.tool === 'cover' ? 'coverAllAlong' : 'drawHint')}</p>{/if}
+        {:else}<p class="muted">{t(!f.pen.on ? 'cutHint' : drawn ? 'pointHint' : f.pen.tool === 'cover' ? 'coverHere' : 'drawHint')}</p>{/if}
       </div>
     </section>
   {/if}
@@ -494,23 +498,6 @@
     background: #141414;
     color: #ffffff;
     font-weight: 600;
-  }
-  .tip {
-    position: absolute;
-    left: 50%;
-    bottom: 12px;
-    max-width: calc(100% - 24px);
-    margin: 0;
-    padding: 8px 14px;
-    border-radius: 10px;
-    background: #141414;
-    color: #ffffff;
-    font-size: 13.5px;
-    font-weight: 600;
-    text-align: center;
-    box-shadow: var(--shadow);
-    transform: translateX(-50%);
-    pointer-events: none;
   }
   .toast,
   .ask {
@@ -672,8 +659,42 @@
     transform: translateX(-50%);
     white-space: nowrap;
   }
-  .act.wide {
-    left: clamp(330px, var(--at), calc(100% - 330px));
+  .point {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+  }
+  .point p,
+  .point h3 {
+    margin: 0;
+  }
+  .point .muted {
+    font-size: 13px;
+  }
+  .point p:first-child {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .point p span {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  .point i {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: #2563eb;
+    color: #ffffff;
+    font-size: 13px;
+    font-style: normal;
+    font-weight: 700;
   }
   .two {
     display: flex;
@@ -682,8 +703,10 @@
     background: var(--surface-2);
   }
   .two button {
+    flex: 1;
     height: 30px;
-    padding: 0 12px;
+    padding: 0 3px;
+    font-size: 12.5px;
     border: 0;
     border-radius: 7px;
     background: transparent;

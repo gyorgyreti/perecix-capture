@@ -1,5 +1,6 @@
-// Drawings that move on a video. A drawing that moves has points on its strip: each holds where the drawing is and how large
-// at that picture, and between two of them it goes from one to the other. Two points at the same place: it stands still.
+// Drawings that move on a video, and how they appear and disappear. A drawing that moves has points on its row: each holds
+// where the drawing is and how large at that picture, and between two of them it goes from one to the other. The first of
+// them is where it appears. Two points at the same place: it stands still.
 // Everything else of it (its colour, its words) is the same all along, and stays in the drawing itself.
 import { bendOf, corners, isBox, type Point, type Shape } from '../editor/doc';
 import { fromBox, isText, textBox } from '../editor/text';
@@ -18,6 +19,11 @@ export interface Key {
   /** How it goes on from here to the next one. */
   ease: Ease;
 }
+
+/** How it appears: slowly, or (an arrow) as if it was just being drawn; without this it is there at once. */
+export type Coming = 'fade' | 'draw';
+/** For this many pictures, or for half of the time it is seen. */
+const FADE = 9, DRAW = 16;
 
 /** Two points are at least this far from each other; nearer to one, that one is meant. */
 export const APART = 3;
@@ -38,12 +44,21 @@ function placed(s: Shape, p: Place): Shape {
   return { ...(n as Shape), ...p };
 }
 
+/** Without what belongs only to the picture that is seen now. */
+export function plain(s: Shape): Shape {
+  if (s.show === undefined && s.part === undefined) return s;
+  const { show: _, part: __, ...rest } = s;
+  return rest;
+}
+
 const numbers = (s: Shape): number[] => {
   const p = placeOf(s);
   return [p.x1, p.y1, p.x2, p.y2, p.size ?? 0, p.pad ?? 0, p.rot ?? 0, ...(p.box ?? [0, 0]), ...(s.k === 'arrow' ? bendOf(s).flat() : []), ...(p.tail ?? []), ...(p.pts ?? []).flat()];
 };
+/** Do both look the same on a picture? */
+export const same = (a: Shape, b: Shape) => a.show === b.show && a.part === b.part && samePlace(a, b);
 /** Are both at the same place and of the same size? */
-export function same(a: Shape, b: Shape): boolean {
+export function samePlace(a: Shape, b: Shape): boolean {
   const p = numbers(a), q = numbers(b);
   return p.length === q.length && p.every((v, i) => Math.abs(v - q[i]) < SEEN);
 }
@@ -75,13 +90,31 @@ function between(a: Shape, b: Shape, u: number): Shape {
 
 const speed: Record<Ease, (u: number) => number> = { soft: (u) => u * u * (3 - 2 * u), even: (u) => u, jump: () => 0 };
 
-const last = new WeakMap<Drawn, { t: number; s: Shape }>();
+/** Is it not the same on every picture? */
+export const changes = (d: Drawn) => !!(d.keys || d.in || d.out);
 
-/** What the drawing is like on this picture. Asked again for the same one, it is the same object. */
-export function lookAt(d: Drawn, t: number): Shape {
-  if (!d.keys?.length) return d.s;
+const last = new WeakMap<Drawn, { t: number; whole: boolean; s: Shape }>();
+
+/**
+ * What the drawing is like on this picture. Asked again for the same one, it is the same object. `whole`: also while it
+ * appears or disappears all of it is seen, so that it can be worked on.
+ */
+export function lookAt(d: Drawn, t: number, whole = false): Shape {
+  if (!changes(d)) return d.s;
   const had = last.get(d);
-  if (had?.t === t) return had.s;
+  if (had?.t === t && had.whole === whole) return had.s;
+  let s = placeAt(d, t);
+  if (!whole) {
+    const [a, b] = d.at, few = (n: number) => Math.min(n, (b - a) >> 1), n = few(d.in === 'draw' ? DRAW : FADE), m = few(FADE), u = (t - a + 1) / (n + 1), v = (b - t) / (m + 1);
+    if (d.in && u < 1) s = { ...s, [d.in === 'draw' ? 'part' : 'show']: u };
+    if (d.out && v < 1) s = { ...s, show: v };
+  }
+  last.set(d, { t, whole, s });
+  return s;
+}
+
+function placeAt(d: Drawn, t: number): Shape {
+  if (!d.keys) return d.s;
   const { keys } = d, i = keys.findIndex((k) => k.t > t), full = (k: Key) => placed(d.s, k.s);
   let s: Shape;
   if (i === 0) s = full(keys[0]);
@@ -91,7 +124,6 @@ export function lookAt(d: Drawn, t: number): Shape {
     const u = speed[a.ease]((t - a.t) / (b.t - a.t));
     s = u ? between(full(a), full(b), u) : full(a);
   }
-  last.set(d, { t, s });
   return s;
 }
 
@@ -112,31 +144,36 @@ export function keyed(keys: Key[], t: number, s: Shape): Key[] {
   return [...keys.slice(0, n), { t, s: p, ease: n ? keys[n - 1].ease : 'soft' }, ...keys.slice(n)];
 }
 
-/** Without points it is again a drawing that stands still, as it was on the picture `t`. */
-export function still(d: Drawn, t: number): Drawn {
-  return { s: lookAt(d, t), at: d.at };
+/** It is like `s` at this picture. If it was standing still until now, it begins to move from where it appears. */
+export function movedTo(d: Drawn, t: number, s: Shape): Drawn {
+  if (!d.keys && t - d.at[0] < APART) return { ...d, s };
+  return { ...d, s, keys: keyed(d.keys ?? [{ t: d.at[0], s: placeOf(d.s), ease: 'soft' }], t, s) };
 }
 
-export function without(d: Drawn, i: number): Drawn {
-  const keys = d.keys!.filter((_, n) => n !== i);
-  return keys.length ? { ...d, keys } : still(d, d.keys![0].t);
+export const without = (d: Drawn, i: number): Drawn => tidy({ ...d, keys: d.keys!.filter((_, n) => n !== i) });
+
+/** The first point is where it appears, and with only that one it does not move. */
+export function tidy(d: Drawn): Drawn {
+  const { keys, ...rest } = d, [a] = d.at;
+  if (!keys?.length) return rest;
+  if (keys.length === 1) return { ...rest, s: placed(d.s, keys[0].s) };
+  const n = keys.filter((k) => k.t <= a).length, from = keys[Math.max(0, n - 1)], later = keys.slice(n);
+  if (n) later.unshift({ ...from, t: a, s: placeOf(placeAt(d, a)) });
+  else if (from.t - a < APART) later[0] = { ...from, t: a };
+  else later.unshift({ t: a, s: from.s, ease: 'soft' });
+  return later.length > 1 ? { ...rest, keys: later } : { ...rest, s: placed(d.s, later[0].s) };
 }
 
 export const eased = (d: Drawn, i: number, ease: Ease): Drawn => ({ ...d, keys: d.keys!.map((k, n) => (n === i ? { ...k, ease } : k)) });
 
-/** A point moved in time: it stays on the strip, and between its neighbours. */
-export function rekeyed(d: Drawn, i: number, t: number): Drawn {
-  const keys = d.keys!, from = Math.max(d.at[0], i ? keys[i - 1].t + APART : -Infinity), to = Math.min(d.at[1] - 1, i < keys.length - 1 ? keys[i + 1].t - APART : Infinity);
-  return from > to ? d : { ...d, keys: keys.map((k, n) => (n === i ? { ...k, t: Math.max(from, Math.min(to, Math.round(t))) } : k)) };
-}
 
 /** Does it stand still between this point and the next one? */
-export const stands = (d: Drawn, i: number) => same(placed(d.s, d.keys![i].s), placed(d.s, d.keys![i + 1].s));
+export const stands = (d: Drawn, i: number) => samePlace(placed(d.s, d.keys![i].s), placed(d.s, d.keys![i + 1].s));
 
 /** A copy goes the same way as the one it was made of, from where it was put. */
-export function copied(keys: Key[] | undefined, from: Shape, to: Shape): Key[] | undefined {
+export function copied(keys: Key[], from: Shape, to: Shape): Key[] {
   const a = placeOf(from), b = placeOf(to), dx = b.x1 - a.x1, dy = b.y1 - a.y1, by = ([x, y]: Point): Point => [x + dx, y + dy];
-  return keys?.map(({ s, ...k }) => ({
+  return keys.map(({ s, ...k }) => ({
     ...k,
     s: { ...s, x1: s.x1 + dx, y1: s.y1 + dy, x2: s.x2 + dx, y2: s.y2 + dy, ...(s.bend && { bend: [by(s.bend[0]), by(s.bend[1])] as [Point, Point] }), ...(s.tail && { tail: by(s.tail) }), ...(s.pts && { pts: s.pts.map(by) }) },
   }));
@@ -147,12 +184,13 @@ export interface Trail {
   lines: Point[][];
   /** Where the points are; those at the same place are one. */
   stops: { p: Point; n: number[] }[];
+  /** What it is like at each of them. */
+  looks: Shape[];
 }
 
-/** `near`: two points closer than this are shown as one. */
-export function trailOf(d: Drawn, near: number): Trail | null {
-  if (!d.keys || d.keys.length < 2) return null;
-  const looks = d.keys.map((k) => placed(d.s, k.s)), stops: Trail['stops'] = [];
+/** `near`: two points closer than this are shown as one. Those after it has disappeared are left out. */
+export function trailOf(d: Drawn, near: number): Trail {
+  const keys = d.keys?.filter((k) => k.t < d.at[1]) ?? [], looks = keys.length ? keys.map((k) => placed(d.s, k.s)) : [d.s], stops: Trail['stops'] = [];
   const middle = (s: Shape): Point => {
     if (s.k === 'arrow') return [s.x2, s.y2];
     if (s.k === 'step') return [s.x1, s.y1];
@@ -167,8 +205,8 @@ export function trailOf(d: Drawn, near: number): Trail | null {
     else stops.push({ p, n: [i] });
   });
   /** Where it jumps there is no way. */
-  const way = (f: (s: Shape) => Point) => looks.reduce<Point[][]>((l, s, i) => (i && d.keys![i - 1].ease !== 'jump' ? [...l.slice(0, -1), [...l[l.length - 1], f(s)]] : [...l, [f(s)]]), []);
-  return { lines: [...way(middle), ...(d.s.k === 'arrow' ? way((s) => [s.x1, s.y1]) : [])].filter((l) => l.length > 1), stops };
+  const way = (f: (s: Shape) => Point) => looks.reduce<Point[][]>((l, s, i) => (i && keys[i - 1].ease !== 'jump' ? [...l.slice(0, -1), [...l[l.length - 1], f(s)]] : [...l, [f(s)]]), []);
+  return { lines: [...way(middle), ...(d.s.k === 'arrow' ? way((s) => [s.x1, s.y1]) : [])].filter((l) => l.length > 1), stops, looks };
 }
 
 /** The points that were saved, if they can be trusted. */

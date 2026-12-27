@@ -107,13 +107,15 @@ Others can be chosen, or turned off, in **Settings → Shortcuts**.
   selection can be moved by its middle and made longer or shorter by its two ends. The green handles cut off the beginning and the end.
   What was taken out stays there striped: click it and put it back. The original recording never changes.
 - **Drawing on the video:** press Draw, choose a tool of the picture editor (arrow, frame, text, step, cover and the others) and
-  draw on the stopped video. Every drawing has a strip under the time line: drag its ends to set when it is seen, or its
-  middle to move it. A new one is seen for five seconds, a cover all through the video.
-  The drawings get onto the video when it is saved, and can be changed any time.
-- **A drawing can move:** select it and press Motion. Its first point is at the beginning of its strip. Go on in the video and
-  drag the drawing where it should be then: that makes the next point, and the drawing moves from one to the other. This way a
-  cover can follow what it hides, and an arrow can also turn, grow and bend. Point here holds it where it is: between two equal
-  points it stands still. Click between two points to choose whether it moves softly, evenly or jumps. The points can be dragged in time.
+  draw on the stopped video. The drawing appears where you are in the video, and stays until the end. To make it disappear, go
+  there and press the crossed-out eye, or E. It appears and disappears at once or fading, and an arrow can also draw itself.
+  A cover works the same way, but always at once: while fading, what is under it could be read. To hide something all through
+  the video, go to its beginning first. The drawings get onto the video when it is saved, and can be changed any time.
+- **A drawing can move:** every drawing has a row under the time line, as long as the whole video. Click on the blue line of the
+  selected one: that makes a point there. Then drag the drawing on the picture to where it should be at that time, and it moves
+  from one point to the next. This way a cover can follow what it hides, and an arrow can also turn, grow and bend. Between two
+  equal points it stands still. In the side panel you choose whether it goes on to the next point softly, evenly or with a jump.
+  The points can be dragged in time, also the first one, where it appears, and the last one, where it disappears.
 - **Saving:** MP4 or GIF, in the original size or smaller, the whole or only the selected part, into the chosen folder
   (`Videos/Perecix Capture`, on a Mac `Movies/Perecix Capture`). A file that is already there is never overwritten.
 - **In the library** a video is two files with the same name: the recording (`.mp4`), and its cuts and drawings (`.pcapture`). The
@@ -124,12 +126,12 @@ Others can be chosen, or turned off, in **Settings → Shortcuts**.
 | Space | play, stop |
 | ← → | a frame; with Shift a second |
 | Home, End | the beginning and the end of the finished video |
-| I, O | the beginning and the end of the selection, or of the selected drawing |
-| Delete | takes out the selection, puts back the picked part, or removes the picked point or the selected drawing |
+| I, O | the beginning and the end of the selection, or where the selected drawing appears and disappears |
+| Delete | takes out the selection, puts back the picked part, or removes the picked point of a drawing |
 | S | split here |
 | D | draw on the video, and back; Esc also goes back |
-| M | the selected drawing moves, or stands still again |
-| P | a new point of the drawing that moves |
+| E | the selected drawing disappears here |
+| P | a new point of the selected drawing |
 | K | saves the frame as a picture, with the drawings on it |
 | + − 0 | zoom; also Ctrl (Cmd) with the wheel |
 | Ctrl+Z, Ctrl+Shift+Z | undo, redo |
