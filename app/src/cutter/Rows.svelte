@@ -216,6 +216,8 @@
     user-select: none;
     -webkit-user-select: none;
     --blue: #2563eb;
+    --word: light-dark(#1d4fd7, #8fb1ff);
+    --band: color-mix(in srgb, #2563eb 10%, var(--surface));
     --y: 26px;
   }
   .row > * {
@@ -226,7 +228,7 @@
   }
   .row.on {
     height: 64px;
-    background: rgba(37, 99, 235, 0.09);
+    background: var(--band);
     cursor: default;
     --y: 33px;
   }
@@ -326,14 +328,19 @@
   small {
     position: absolute;
     top: 46px;
-    color: var(--accent-ink);
+    /* The red line is behind it. */
+    z-index: 2;
+    padding: 0 3px;
+    border-radius: 4px;
+    background: var(--band);
+    color: var(--word);
     font-size: 12px;
     line-height: 16px;
     white-space: nowrap;
     pointer-events: none;
     transform: translateX(-50%);
   }
-  .still {
+  small.still {
     color: var(--muted);
   }
   .end {
@@ -342,7 +349,7 @@
   .row small[style*='right'] {
     margin: 0 14px 0 0;
   }
-  .tip {
+  small.tip {
     z-index: 3;
     top: 45px;
     padding: 1px 8px;
