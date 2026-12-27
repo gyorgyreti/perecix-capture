@@ -4,8 +4,9 @@ import { newDoc, nextStep, type Doc, type Shape } from '../editor/doc';
 import { Asset } from '../editor/render';
 import { DRAWING, Editor, type Tool } from '../editor/state.svelte';
 import { appHost } from '../lib/app-host';
-import type { Part } from '../lib/api';
-import { changed, seenAt, spanOf, type Drawn } from './draws';
+import { kept } from './cuts';
+import { changed, copyOf, seenAt, spanOf, swapped, type Drawn } from './draws';
+import { eased, keyed, keyNear, lookAt, stands, still, without, type Ease, type Key } from './motion';
 import type { Film } from './state.svelte';
 
 export const TOOLS: Tool[][] = [['cursor'], [...DRAWING]];
@@ -24,7 +25,10 @@ export class Pen extends Editor {
   ready = $state(false);
   #film: Film;
   #ground = document.createElement('canvas');
-  #like: Part | null = null;
+  /** A copy is being made of this one. */
+  #like: Drawn | null = null;
+  /** The point that is picked, or the section that begins with it. */
+  #mark = $state.raw<{ id: string; what: 'key' | 'section'; i: number } | null>(null);
 
   constructor(film: Film, unit: number) {
     super(appHost(() => {}));
@@ -40,6 +44,26 @@ export class Pen extends Editor {
   get drawn(): Drawn | null {
     return this.#film.c.draws.find((d) => d.s.id === this.sel) ?? null;
   }
+  /** Its points, if it moves. */
+  get keys(): Key[] | null {
+    return this.drawn?.keys ?? null;
+  }
+  /** Which point is picked, or -1. As soon as another picture is seen, none is. */
+  get key(): number {
+    const m = this.#mark;
+    return m?.what === 'key' && m.id === this.sel && this.keys?.[m.i]?.t === this.#film.t ? m.i : -1;
+  }
+  /** Which section is picked: the number of the point it begins with, or -1. */
+  get section(): number {
+    const m = this.#mark;
+    return m?.what === 'section' && m.id === this.sel && this.keys?.[m.i + 1] ? m.i : -1;
+  }
+  get marked() {
+    return this.key >= 0 || this.section >= 0;
+  }
+  unmark() {
+    this.#mark = null;
+  }
   /** Is there anything to draw over the player? */
   get needed() {
     return this.on || this.doc!.shapes.length > 0;
@@ -54,7 +78,7 @@ export class Pen extends Editor {
   }
   /** The document has what is drawn on the picture that is seen now. */
   follow() {
-    const film = this.#film, now = () => seenAt(film.c.draws, film.t).map((d) => d.s);
+    const film = this.#film, now = () => seenAt(film.c.draws, film.t).map((d) => lookAt(d, film.t));
     if (this.writing && !now().some((s) => s.id === this.writing)) this.stopWriting();
     const shapes = now(), was = this.doc!.shapes;
     if (shapes.length !== was.length || shapes.some((s, i) => s !== was[i])) this.doc = { ...this.doc!, shapes };
@@ -79,6 +103,68 @@ export class Pen extends Editor {
     this.on = true;
     this.tool = 'cursor';
     this.sel = id;
+    this.#mark = null;
+  }
+
+  // ---- Moving
+
+  #swap(f: (d: Drawn) => Drawn) {
+    const film = this.#film, id = this.sel;
+    if (!id) return;
+    this.stopWriting();
+    film.keep({ ...film.c, draws: swapped(film.c.draws, id, f) });
+    this.follow();
+  }
+  /** From now on it moves: its first point is at the beginning of its strip, which is shown. */
+  startMoving() {
+    const film = this.#film, d = this.drawn;
+    if (!d || d.keys) return;
+    const t = kept(film.c.cuts, film.all, d.at)[0]?.[0] ?? d.at[0];
+    this.#swap((q) => ({ ...q, keys: keyed([], t, q.s) }));
+    this.#mark = null;
+    film.go(t);
+    this.follow();
+  }
+  stopMoving() {
+    if (this.keys) this.#swap((d) => still(d, this.#film.t));
+    this.#mark = null;
+  }
+  /** A point where it is now: until here it does what it did, and goes on from here. */
+  addKey() {
+    const { t } = this.#film;
+    if (!this.drawn) return;
+    if (!this.keys) return this.startMoving();
+    if (keyNear(this.keys, t) < 0) this.#swap((d) => ({ ...d, keys: keyed(d.keys!, t, lookAt(d, t)) }));
+    this.toKey(this.sel!, keyNear(this.keys!, t));
+  }
+  /** Picks a point, and shows its picture. */
+  toKey(id: string, i: number) {
+    const film = this.#film, k = film.c.draws.find((d) => d.s.id === id)?.keys?.[i];
+    if (!k) return;
+    if (this.sel !== id) this.choose(id);
+    this.stopWriting();
+    film.clear();
+    film.go(k.t);
+    this.follow();
+    this.#mark = { id, what: 'key', i };
+  }
+  toSection(id: string, i: number) {
+    this.choose(id);
+    this.#mark = { id, what: 'section', i };
+  }
+  removeKey() {
+    const i = this.key;
+    if (i < 0) return;
+    this.#swap((d) => without(d, i));
+    this.#mark = null;
+  }
+  setEase(ease: Ease) {
+    const i = this.section;
+    if (i >= 0) this.#swap((d) => eased(d, i, ease));
+  }
+  /** It stands still in the picked section. */
+  get stands() {
+    return this.section >= 0 && stands(this.drawn!, this.section);
   }
 
   // ---- What the picture editor does otherwise
@@ -87,9 +173,15 @@ export class Pen extends Editor {
     const was = this.doc!, film = this.#film, c = film.c;
     if (!next || next === was) return;
     // A copy made by dragging has the name of the first one with something after it.
-    const span = (s: Shape) => this.#like ?? c.draws.find((d) => s.id.startsWith(`${d.s.id}c`))?.at ?? spanOf(s.k, film.t, c.cuts, film.all);
-    film.keep({ ...c, draws: changed(c.draws, was.shapes, next.shapes, span) }, c, tag);
+    const fresh = (s: Shape): Drawn => {
+      const from = this.#like ?? c.draws.find((d) => s.id.startsWith(`${d.s.id}c`));
+      return from ? copyOf(from, s, film.t) : { s, at: spanOf(s.k, film.t, c.cuts, film.all) };
+    };
+    const keys = this.keys;
+    film.keep({ ...c, draws: changed(c.draws, was.shapes, next.shapes, film.t, fresh) }, c, tag);
     this.doc = next;
+    // It was put to another place: that is the place of a point, which is seen at once.
+    if (keys && this.keys && this.keys !== keys && !this.writing) this.toKey(this.sel!, keyNear(this.keys, film.t));
   }
   /** Beginning a text and writing it is one step, and one that was left empty is as if it had never been. */
   override stopWriting() {
@@ -110,9 +202,9 @@ export class Pen extends Editor {
   protected override nextNumber() {
     return nextStep({ ...this.doc!, shapes: this.#film.c.draws.map((d) => d.s) });
   }
-  /** A copy is seen as long as the one it was made of. */
+  /** A copy is seen as long as the one it was made of, and moves like that. */
   override duplicate() {
-    this.#like = this.drawn?.at ?? null;
+    this.#like = this.drawn;
     super.duplicate();
     this.#like = null;
   }

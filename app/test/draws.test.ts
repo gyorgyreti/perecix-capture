@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readCuts, take } from '../src/cutter/cuts.ts';
-import { blank, changed, LONG, readDraws, rows, seenAt, shifted, SHORT, spanOf, stretched, type Drawn } from '../src/cutter/draws.ts';
-import { outwards, planned, together } from '../src/cutter/layers.ts';
+import { blank, changed, copyOf, LONG, readDraws, rows, seenAt, shifted, SHORT, spanOf, stretched, type Drawn } from '../src/cutter/draws.ts';
+import { outwards, planned, together, turns, wanted } from '../src/cutter/layers.ts';
+import { copied, keyed, lookAt, readKeys, rekeyed, same, stands, still, trailOf, without, type Ease, type Key } from '../src/cutter/motion.ts';
 import { newDoc, type Shape } from '../src/editor/doc.ts';
 
 const shape = (id: string, k = 'arrow', more: Partial<Shape> = {}) => ({ id, k, x1: 1, y1: 2, x2: 30, y2: 40, ...more }) as Shape;
@@ -25,7 +26,7 @@ test('a drawing is seen from its first picture until its last', () => {
 
 test('changing what is seen leaves the others alone', () => {
   const l = [drawn('a', 0, 10), drawn('b', 5, 20), drawn('c', 50, 60)], before = [l[0].s, l[1].s], other = { ...l[1].s, x1: 9 };
-  const r = changed(l, before, [other, shape('d')], () => [5, 9]);
+  const r = changed(l, before, [other, shape('d')], 7, (s) => ({ s, at: [5, 9] }));
   assert.deepEqual(ids(r), ['b', 'c', 'd']);
   assert.deepEqual([r[0].s.x1, r[0].at, r[1] === l[2], r[2].at], [9, [5, 20], true, [5, 9]]);
 });
@@ -72,4 +73,89 @@ test('a covering has whole pixels, outwards', () => {
   assert.deepEqual(outwards([1.5, 2, 3, 3.2], 100, 100), [1, 2, 4, 4]);
   assert.deepEqual(outwards([-5.5, 90.1, 20, 30], 100, 100), [0, 90, 15, 10]);
   assert.equal(outwards([200, 0, 10, 10], 100, 100), null);
+});
+
+const key = (t: number, x: number, ease: Ease = 'even'): Key => ({ t, s: { x1: x, y1: 0, x2: x + 10, y2: 20 }, ease });
+const moving = (id: string, a: number, b: number, keys: Key[], k = 'rect', more: Partial<Shape> = {}): Drawn => ({ ...drawn(id, a, b, k, more), keys });
+const xs = (d: Drawn, ...ts: number[]) => ts.map((t) => Math.round(lookAt(d, t).x1 * 100) / 100);
+
+test('between two points it goes from one to the other, outside of them it stays', () => {
+  const d = moving('a', 0, 60, [key(10, 0), key(20, 100, 'jump'), key(30, 200, 'soft'), key(50, 300)]);
+  assert.deepEqual(xs(d, 0, 10, 15, 20, 29, 30, 35, 40, 50, 59), [0, 0, 50, 100, 100, 200, 215.63, 250, 300, 300]);
+  assert.equal(lookAt(d, 15), lookAt(d, 15));
+  assert.equal(lookAt(drawn('b', 0, 9), 3).x1, 1);
+});
+
+test('an arrow bends from one to the other too, also if one of them is straight', () => {
+  const s = shape('a', 'arrow', { x1: 0, y1: 0, x2: 30, y2: 0 }), d: Drawn = { s, at: [0, 20], keys: keyed(keyed([], 0, s), 10, { ...s, bend: [[10, 30], [20, 30]] }) };
+  const half = lookAt(d, 5).bend!;
+  assert.ok(half.every((p) => p[1] === 15), JSON.stringify(half));
+  assert.deepEqual([lookAt(d, 0).bend, lookAt(d, 10).bend], [undefined, [[10, 30], [20, 30]]]);
+});
+
+test('a box drawn from another corner does not turn inside out', () => {
+  const d: Drawn = { s: shape('a', 'cover'), at: [0, 20], keys: keyed(keyed([], 0, shape('a', 'cover')), 10, shape('a', 'cover', { x1: 30, y1: 40, x2: 1, y2: 2 })) };
+  assert.deepEqual([lookAt(d, 5).x1, lookAt(d, 5).x2, stands(d, 0)], [1, 30, true]);
+});
+
+test('putting it elsewhere makes a point, or changes the one that is there', () => {
+  const l = [moving('a', 0, 60, [key(10, 0), key(40, 90)])], to = (t: number, more: Partial<Shape>) => {
+    const was = lookAt(l[0], t);
+    return changed(l, [was], [{ ...was, ...more }], t, () => assert.fail())[0];
+  };
+  assert.deepEqual(to(25, { x1: 7 }).keys!.map((k) => [k.t, k.s.x1]), [[10, 0], [25, 7], [40, 90]]);
+  assert.deepEqual(to(41, { x1: 7 }).keys!.map((k) => [k.t, k.s.x1]), [[10, 0], [40, 7]]);
+  // Its colour is the same all along.
+  const red = to(25, { c: '#ff0000' });
+  assert.deepEqual([red.keys === l[0].keys, lookAt(red, 10).c, lookAt(red, 25).x1], [true, '#ff0000', 45]);
+});
+
+test('points can be moved in time and removed', () => {
+  const d = moving('a', 0, 60, [key(10, 0), key(20, 100), key(30, 200)]), ts = (q: Drawn) => q.keys?.map((k) => k.t);
+  assert.deepEqual([ts(rekeyed(d, 1, 25)), ts(rekeyed(d, 1, 99)), ts(rekeyed(d, 2, 99)), ts(rekeyed(d, 0, -9))], [[10, 25, 30], [10, 27, 30], [10, 20, 59], [0, 20, 30]]);
+  assert.deepEqual(ts(without(d, 1)), [10, 30]);
+  const one = without(without(d, 0), 0), none = without(one, 0);
+  assert.deepEqual([ts(one), none.keys, none.s.x1, still(d, 15).s.x1], [[30], undefined, 200, 50]);
+});
+
+test('its points go along with the whole strip, and are kept if it gets shorter', () => {
+  const l = [moving('a', 10, 40, [key(10, 0), key(39, 90)])];
+  assert.deepEqual(shifted(l, 'a', 20, 55, [], 0).map((d) => [d.at, d.keys!.map((k) => k.t)]), [[[25, 55], [25, 54]]]);
+  const short = stretched(l, 'a', 1, 20, 100)[0];
+  assert.deepEqual([short.at, short.keys!.length, xs(short, 19)], [[10, 20], 2, xs(l[0], 19)]);
+});
+
+test('a copy moves the same way from where it was put', () => {
+  const d = moving('a', 0, 60, [key(0, 0), key(50, 100)]), was = lookAt(d, 25), c = copyOf(d, { ...was, id: 'b', y1: was.y1 + 5, y2: was.y2 + 5 }, 25);
+  assert.deepEqual([c.at, c.keys!.map((k) => [k.t, k.s.x1, k.s.y1])], [[0, 60], [[0, 0, 5], [50, 100, 5]]]);
+  assert.equal(copied(undefined, was, was), undefined);
+});
+
+test('what is saved of the points comes back, damaged ones do not', () => {
+  const l = [moving('a', 0, 60, [key(0, 0, 'jump'), key(50, 100, 'soft')])];
+  assert.deepEqual(readDraws(JSON.parse(JSON.stringify(l)), 100), l);
+  assert.deepEqual(readKeys([null, {}, { t: 1 }, { t: 'x', s: key(0, 0).s }, { t: 1, s: { ...key(0, 0).s, bend: [[1]] } }, { ...key(5, 1), ease: 'x' }, key(5, 2), key(2, 3)], 'rect').map((k) => [k.t, k.s.x1, k.ease]), [[2, 3, 'even'], [5, 1, 'soft']]);
+  assert.equal(readKeys('x', 'rect').length, 0);
+});
+
+test('for the video it is made for every picture on which it is elsewhere, without a gap', () => {
+  const d = moving('a', 5, 40, [key(10, 0), key(14, 100), key(20, 100), key(24, 0)]), all = turns([d], d.at, wanted([[0, 50]]));
+  assert.deepEqual(all.map((x) => x.at), [[5, 11], [11, 12], [12, 13], [13, 14], [14, 21], [21, 22], [22, 23], [23, 24], [24, 40]]);
+  for (const { shapes, at } of all) for (let t = at[0]; t < at[1]; t++) assert.ok(same(shapes[0], lookAt(d, t)), String(t));
+  // Cut out and in a GIF: only the pictures that are needed, but still without a gap.
+  const some = turns([d], d.at, wanted([[0, 12], [13, 50]], 3));
+  assert.deepEqual([some[0].at[0], some[some.length - 1].at[1], some.every((x, i) => !i || x.at[0] === some[i - 1].at[1])], [5, 40, true]);
+  for (const t of wanted([[0, 12], [13, 50]], 3)) if (t >= 5 && t < 40) assert.ok(same(some.find((x) => x.at[0] <= t && t < x.at[1])!.shapes[0], lookAt(d, t)), String(t));
+  assert.deepEqual(wanted([[0, 4], [10, 14]], 3), [0, 3, 12]);
+});
+
+test('a spotlight that moves next to one that does not', () => {
+  const r = together([moving('a', 0, 10, [key(0, 0), key(2, 20)], 'spot'), drawn('b', 5, 20, 'spot')], wanted([[0, 20]]));
+  assert.deepEqual(r.map((x) => [x.shapes.map((s) => s.id).join(''), x.at]), [['a', [0, 1]], ['a', [1, 2]], ['a', [2, 5]], ['ab', [5, 10]], ['b', [10, 20]]]);
+});
+
+test('its way has no line where it jumps, and points at one place are one', () => {
+  const way = trailOf(moving('a', 0, 60, [key(0, 0), key(10, 100), key(20, 100, 'jump'), key(30, 0)]), 5)!;
+  assert.deepEqual([way.lines.length, way.lines[0].length, way.stops.map((s) => s.n)], [1, 3, [[0, 3], [1, 2]]]);
+  assert.equal(trailOf(moving('a', 0, 60, [key(0, 0)]), 5), null);
 });

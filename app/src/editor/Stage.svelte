@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { Zone } from './doc';
+  import type { Point, Zone } from './doc';
   export interface Dragged {
     x: number;
     y: number;
@@ -8,20 +8,28 @@
     /** Its size, if it is known: then it is shown where it will land. */
     size?: { w: number; h: number };
   }
+  /** The way of something that moves, on the picture: its lines, and the places with a number. */
+  export interface Way {
+    lines: Point[][];
+    stops: { p: Point; name: string; on: boolean }[];
+  }
 </script>
 
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { t } from '../lib/ui.svelte';
   import Icon from '../lib/Icon.svelte';
-  import { bendOf, contentToOut, corners, intersect, landing, layout, moveShape, outToContent, withShapes, type Doc, type Point, type Rect, type Shape } from './doc';
+  import { bendOf, contentToOut, corners, intersect, landing, layout, moveShape, outToContent, withShapes, type Doc, type Rect, type Shape } from './doc';
   import { cursorOf, dragHandle, handles, hits, shapeAt, straightened, type Handle } from './hit';
   import { boxOf, render } from './render';
   import type { Drawing, Editor } from './state.svelte';
   import { cornersOf, fontOf, fromBox, inkOn, isText, LINE_HEIGHT, textBox } from './text';
 
-  /** `film`: it lies over the player of a video, at the same place and size, and can't be zoomed. */
-  let { ed, dragged = null, panKey = false, film = false }: { ed: Editor; dragged?: Dragged | null; panKey?: boolean; film?: boolean } = $props();
+  /**
+   * `film`: it lies over the player of a video, at the same place and size, and can't be zoomed. `playing`: only the picture is
+   * seen, without the handles.
+   */
+  let { ed, dragged = null, panKey = false, film = false, playing = false, way = null }: { ed: Editor; dragged?: Dragged | null; panKey?: boolean; film?: boolean; playing?: boolean; way?: Way | null } = $props();
 
   let box = $state<HTMLDivElement>(), sheet = $state<HTMLCanvasElement>(), area = $state<HTMLTextAreaElement>();
   let W = $state(0), H = $state(0), dpr = $state(devicePixelRatio || 1);
@@ -434,6 +442,14 @@
     const turn = grips.find((q) => q.h === 'turn' || q.h === 'turnLow'), side = turn && grips.find((q) => q.h === (turn.h === 'turn' ? 'n' : 's'))?.p;
     return { box: screenBox(boxOf(s)), frame: s.k !== 'arrow' && !isText(s.k), text: isText(s.k) && join(cornersOf(s, AWAY / z)), stem: turn && side && `${side.join(' ')}L${turn.p.join(' ')}`, bend: s.bend && [[s.x1, s.y1], ...bendOf(s), [s.x2, s.y2]].map((p) => toScreen(p as Point).join(' ')).join('L') };
   });
+  const trail = $derived(way && l && {
+    d: way.lines.map((p) => `M${p.map((q) => toScreen(q).join(' ')).join('L')}`).join(''),
+    // The number is above its place, or under it at the top.
+    stops: way.stops.map((s) => {
+      const [x, y] = toScreen(s.p), wide = Math.max(20, 12 + s.name.length * 7);
+      return { ...s, x, y, wide, top: y > 44 ? y - 38 : y + 18 };
+    }),
+  });
   const b = $derived(band && screenBox(band));
   const chosen = $derived(ed.area && screenBox(ed.area));
   /** The places to drop a picture beside this one; anywhere else it stays where it is dropped. */
@@ -471,7 +487,15 @@
         <rect class="part" x={chosen[0]} y={chosen[1]} width={chosen[2]} height={chosen[3]} />
       {/if}
       {#if landed}<rect class="land" x={landed[0]} y={landed[1]} width={landed[2]} height={landed[3]} rx="2" />{/if}
-      {#if marks && !dragged}
+      {#if trail && !playing}
+        <path class="under" d={trail.d} /><path class="bend" d={trail.d} />
+        {#each trail.stops as s (s.name)}
+          <circle class="stop" cx={s.x} cy={s.y} r="4" />
+          <rect class={['name', s.on && 'on']} x={s.x - s.wide / 2} y={s.top} width={s.wide} height="20" rx="10" />
+          <text class={{ on: s.on }} x={s.x} y={s.top + 14.5}>{s.name}</text>
+        {/each}
+      {/if}
+      {#if marks && !dragged && !playing}
         {#if marks.bend}<path class="under" d="M{marks.bend}" /><path class="bend" d="M{marks.bend}" />{/if}
         {#if marks.frame}<rect class="sel" x={marks.box[0] - 3} y={marks.box[1] - 3} width={marks.box[2] + 6} height={marks.box[3] + 6} rx="2" />{/if}
         {#if marks.text}<path class="sel" d="M{marks.text}z" />{/if}
@@ -602,6 +626,29 @@
   circle.turn {
     fill: #1fa971;
     stroke: #ffffff;
+  }
+  circle.stop {
+    fill: #2563eb;
+    stroke: #ffffff;
+    stroke-width: 1.5;
+  }
+  .name {
+    fill: #ffffff;
+    stroke: #2563eb;
+    stroke-width: 1.5;
+  }
+  .name.on {
+    fill: #2563eb;
+    stroke: #ffffff;
+  }
+  text {
+    fill: #1d4fd7;
+    font-size: 12px;
+    font-weight: 700;
+    text-anchor: middle;
+  }
+  text.on {
+    fill: #ffffff;
   }
   .stem {
     stroke: #2563eb;

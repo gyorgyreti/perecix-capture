@@ -108,8 +108,12 @@ Others can be chosen, or turned off, in **Settings → Shortcuts**.
   What was taken out stays there striped: click it and put it back. The original recording never changes.
 - **Drawing on the video:** press Draw, choose a tool of the picture editor (arrow, frame, text, step, cover and the others) and
   draw on the stopped video. Every drawing has a strip under the time line: drag its ends to set when it is seen, or its
-  middle to move it. A new one is seen for five seconds, a cover all through the video; a cover does not follow what moves.
+  middle to move it. A new one is seen for five seconds, a cover all through the video.
   The drawings get onto the video when it is saved, and can be changed any time.
+- **A drawing can move:** select it and press Motion. Its first point is at the beginning of its strip. Go on in the video and
+  drag the drawing where it should be then: that makes the next point, and the drawing moves from one to the other. This way a
+  cover can follow what it hides, and an arrow can also turn, grow and bend. Point here holds it where it is: between two equal
+  points it stands still. Click between two points to choose whether it moves softly, evenly or jumps. The points can be dragged in time.
 - **Saving:** MP4 or GIF, in the original size or smaller, the whole or only the selected part, into the chosen folder
   (`Videos/Perecix Capture`, on a Mac `Movies/Perecix Capture`). A file that is already there is never overwritten.
 - **In the library** a video is two files with the same name: the recording (`.mp4`), and its cuts and drawings (`.pcapture`). The
@@ -121,9 +125,11 @@ Others can be chosen, or turned off, in **Settings → Shortcuts**.
 | ← → | a frame; with Shift a second |
 | Home, End | the beginning and the end of the finished video |
 | I, O | the beginning and the end of the selection, or of the selected drawing |
-| Delete | takes out the selection, puts back the picked part, or removes the selected drawing |
+| Delete | takes out the selection, puts back the picked part, or removes the picked point or the selected drawing |
 | S | split here |
 | D | draw on the video, and back; Esc also goes back |
+| M | the selected drawing moves, or stands still again |
+| P | a new point of the drawing that moves |
 | K | saves the frame as a picture, with the drawings on it |
 | + − 0 | zoom; also Ctrl (Cmd) with the wheel |
 | Ctrl+Z, Ctrl+Shift+Z | undo, redo |

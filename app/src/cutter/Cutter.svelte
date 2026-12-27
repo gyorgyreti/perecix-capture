@@ -19,6 +19,7 @@
   import { t, ui } from '../lib/ui.svelte';
   import { kept, length } from './cuts';
   import { lasting } from './draws';
+  import { EASES, trailOf } from './motion';
   import { TOOLS } from './pen.svelte';
   import SavePanel from './SavePanel.svelte';
   import { jobs } from './saving.svelte';
@@ -34,6 +35,14 @@
   const size = $derived(`aspect-ratio: ${item.w} / ${item.h}; width: min(100cqw, ${item.w}px, 100cqh * ${item.w / item.h})`);
   let loaded = $state(false), stage = $state<Stage>();
   const pen = $derived(f?.pen), drawn = $derived(pen?.drawn ?? null);
+  /** The way of the selected drawing, if it moves. */
+  const way = $derived.by(() => {
+    const trail = f && pen!.on && !f.playing && drawn && trailOf(drawn, 14 * f.unit), at = pen?.keys?.findIndex((k) => k.t === f!.t) ?? -1;
+    return trail ? { lines: trail.lines, stops: trail.stops.map(({ p, n }) => ({ p, name: n.map((i) => i + 1).join(', '), on: n.includes(at) })) } : null;
+  });
+  /** What to do after the first point. */
+  const tip = $derived(pen?.on && !f!.playing && pen.keys?.length === 1 ? t(Math.abs(pen.keys[0].t - f!.t) < 3 ? 'motionFirst' : 'motionSecond') : '');
+  const easeNames = { soft: 'easeSoft', even: 'easeEven', jump: 'easeJump' } as const;
 
   const mac = app.info.platform === 'macos', cmd = (k: string, shift = false) => (mac ? `${shift ? '⇧' : ''}⌘${k}` : `Ctrl+${shift ? 'Shift+' : ''}${k}`);
 
@@ -151,7 +160,10 @@
     }
     if (k === 'd' && !e.altKey) p.on ? p.end() : p.begin();
     else if (!s || f!.sel || f!.cut) return false;
-    else if (k === 'delete' || k === 'backspace') p.remove();
+    // While a section is picked it does nothing: only a point or the whole drawing can be removed.
+    else if (k === 'delete' || k === 'backspace') p.key >= 0 ? p.removeKey() : p.section >= 0 || p.remove();
+    else if (k === 'm' && !e.altKey) p.keys ? p.stopMoving() : p.startMoving();
+    else if (k === 'p' && !e.altKey) p.addKey();
     else if (k === 'enter' && (s.k === 'text' || s.k === 'bubble') && !target.closest('button')) void stage?.write(s.id);
     else if (k.startsWith('arrow') && target.tagName !== 'INPUT') {
       const n = (e.shiftKey ? 10 : 1) * p.doc!.unit, d = { arrowleft: [-n, 0], arrowright: [n, 0], arrowup: [0, -n], arrowdown: [0, n] }[k]!;
@@ -166,6 +178,7 @@
       if (asking || menu || panel) asking = menu = panel = false;
       else if (f.sel || f.cut) f.clear();
       else if (f.pen.writing) f.pen.stopWriting();
+      else if (f.pen.marked) f.pen.unmark();
       else if (f.pen.sel) f.pen.sel = null;
       else if (f.pen.tool !== 'cursor') f.pen.pick('cursor');
       else f.pen.end();
@@ -201,7 +214,8 @@
     act();
   }
   const middle = $derived.by(() => {
-    const p = f?.sel ?? f?.cut ?? drawn?.at;
+    const keys = pen?.keys, i = pen?.key ?? -1, s = pen?.section ?? -1;
+    const p = f?.sel ?? f?.cut ?? (keys && i >= 0 ? [keys[i].t, keys[i].t] : keys && s >= 0 ? [keys[s].t, keys[s + 1].t] : drawn?.at);
     return f && p ? Math.max(0, Math.min(100, (((p[0] + p[1]) / 2 - f.view) / f.span) * 100)) : 50;
   });
   const running = $derived(jobs[item.id]?.state === 'run');
@@ -247,9 +261,10 @@
         {#if f.pen.on || f.c.draws.length}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class={['over', f.pen.on && 'draws', !(f.pen.needed && f.pen.ready) && 'away']} onpointerdowncapture={() => { if (f!.playing) f!.go(f!.t); f!.clear(); }}>
-            <Stage bind:this={stage} ed={f.pen} film />
+            <Stage bind:this={stage} ed={f.pen} film playing={f.playing} {way} />
           </div>
         {/if}
+        {#if tip}<p class="tip" role="status">{tip}</p>{/if}
         {#if f.left}<div class="left"><div style={size}><span>{t('leftOut')}</span></div></div>{/if}
       {/if}
       {#if toast}
@@ -298,8 +313,29 @@
             <button type="button" class="btn primary" onclick={() => f!.back()}><Icon name="again" />{t('putBack')}<kbd>Del</kbd></button>
             <button type="button" class="btn" onclick={() => f!.playJoin(f!.cut!)}><Icon name="play" />{t('playJoin')}</button>
             <button type="button" class="icon-btn" aria-label={t('clearSelection')} title="{t('clearSelection')} (Esc)" onclick={() => f!.clear()}><Icon name="x" /></button></div>
+        {:else if pen!.key >= 0}
+          {const i = $derived(pen!.key)}
+          <div class="act" style="--at: {middle}%"><span><b>{t('keyName', { n: i + 1 })}</b>, {tenths(f.t)}</span>
+            <button type="button" class="icon-btn" aria-label={t('keyBefore')} title={t('keyBefore')} disabled={!i} onclick={() => f!.pen.toKey(f!.pen.sel!, i - 1)}><Icon name="back" size={18} /></button>
+            <button type="button" class="icon-btn" aria-label={t('keyAfter')} title={t('keyAfter')} disabled={i >= pen!.keys!.length - 1} onclick={() => f!.pen.toKey(f!.pen.sel!, i + 1)}><Icon name="forth" size={18} /></button>
+            <button type="button" class="btn" onclick={() => f!.pen.removeKey()}><Icon name="trash" />{t('keyRemove')}<kbd>Del</kbd></button>
+            <button type="button" class="icon-btn" aria-label={t('clearSelection')} title="{t('clearSelection')} (Esc)" onclick={() => f!.pen.unmark()}><Icon name="x" /></button></div>
+        {:else if pen!.section >= 0}
+          {const i = $derived(pen!.section)}
+          {const [from, to] = $derived([pen!.keys![i], pen!.keys![i + 1]])}
+          <div class="act wide" style="--at: {middle}%"><span><b>{t('sectionName', { a: i + 1, b: i + 2 })}</b>, {seconds(to.t - from.t)}</span>
+            {#if pen!.stands}<span class="muted">{t('standsHint')}</span>
+            {:else}
+              <div class="two" role="group" aria-label={t('easeKind')}>{#each EASES as e (e)}<button type="button" aria-pressed={from.ease === e} onclick={() => f!.pen.setEase(e)}>{t(easeNames[e])}</button>{/each}</div>
+            {/if}
+            <button type="button" class="btn" onclick={() => f!.playPart([from.t, to.t + 1])}><Icon name="play" />{t('play')}</button>
+            <button type="button" class="icon-btn" aria-label={t('clearSelection')} title="{t('clearSelection')} (Esc)" onclick={() => f!.pen.unmark()}><Icon name="x" /></button></div>
         {:else if drawn}
-          <div class="act" style="--at: {middle}%"><span>{t(drawn.s.k as Key)}: <b>{seconds(length(kept(f.c.cuts, f.all, drawn.at)))}</b></span>
+          <div class="act wide" style="--at: {middle}%"><span>{t(drawn.s.k as Key)}: <b>{seconds(length(kept(f.c.cuts, f.all, drawn.at)))}</b></span>
+            {#if drawn.keys}
+              <button type="button" class="btn primary" onclick={() => f!.pen.addKey()}>{t('keyAdd')}<kbd>P</kbd></button>
+              <button type="button" class="btn" onclick={() => f!.pen.stopMoving()}>{t('motionOff')}<kbd>M</kbd></button>
+            {:else}<button type="button" class="btn primary" title={t('motionHint')} onclick={() => f!.pen.startMoving()}><Icon name="motion" />{t('motion')}<kbd>M</kbd></button>{/if}
             {#if drawn.at[0] > 0 || drawn.at[1] < f.all}<button type="button" class="btn" onclick={() => f!.keep({ ...f!.c, draws: lasting(f!.c.draws, drawn.s.id, [0, f!.all]) })}>{t('allAlong')}</button>{/if}
             <button type="button" class="btn" onclick={() => f!.pen.remove()}><Icon name="trash" />{t('remove')}<kbd>Del</kbd></button>
             <button type="button" class="icon-btn" aria-label={t('clearSelection')} title="{t('clearSelection')} (Esc)" onclick={() => (f!.pen.sel = null)}><Icon name="x" /></button></div>
@@ -458,6 +494,23 @@
     background: #141414;
     color: #ffffff;
     font-weight: 600;
+  }
+  .tip {
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    max-width: calc(100% - 24px);
+    margin: 0;
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: #141414;
+    color: #ffffff;
+    font-size: 13.5px;
+    font-weight: 600;
+    text-align: center;
+    box-shadow: var(--shadow);
+    transform: translateX(-50%);
+    pointer-events: none;
   }
   .toast,
   .ask {
@@ -618,6 +671,27 @@
     box-shadow: 0 4px 14px rgba(20, 20, 20, 0.12);
     transform: translateX(-50%);
     white-space: nowrap;
+  }
+  .act.wide {
+    left: clamp(330px, var(--at), calc(100% - 330px));
+  }
+  .two {
+    display: flex;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--surface-2);
+  }
+  .two button {
+    height: 30px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+  }
+  .two button[aria-pressed='true'] {
+    background: var(--surface);
+    box-shadow: 0 1px 3px rgba(20, 20, 20, 0.16);
+    font-weight: 600;
   }
   .act span {
     margin-right: 4px;
