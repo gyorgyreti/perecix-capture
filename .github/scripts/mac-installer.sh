@@ -24,7 +24,7 @@ fi
 # each uses a single processor core.
 mkdir -p $both
 if [ -n "${USE_LOCAL_MAC:-}" ]; then
-  lipo -verify_arch arm64 x86_64 "incoming/$name"
+  lipo "incoming/$name" -verify_arch arm64 x86_64
   install -m 755 "incoming/$name" "$both/$name"
 else
   cargo build --locked --release -p $name --bins --features tauri/custom-protocol --target aarch64-apple-darwin --target x86_64-apple-darwin

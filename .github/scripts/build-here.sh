@@ -55,7 +55,7 @@ else
   hdiutil verify -quiet "target/universal-apple-darwin/release/bundle/dmg/Perecix Capture_${version}_universal.dmg"
   file=perecix-capture
   cp target/universal-apple-darwin/release/$file "$out/$file"
-  lipo -verify_arch arm64 x86_64 "$out/$file"
+  lipo "$out/$file" -verify_arch arm64 x86_64
 fi
 cd "$out"
 digest=$(node -e 'console.log(require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "$file")
