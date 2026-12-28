@@ -7,7 +7,8 @@
   import { t } from '../lib/ui.svelte';
   import type { Cuts } from './cuts';
   import { behind, pointAt, stops, swapped, type Drawn, type Stop, type Which } from './draws';
-  import { EASES, goesOn, keyNear, lasts, stands, type Ease } from './motion';
+  import EaseMenu from './EaseMenu.svelte';
+  import { goesOn, keyNear, lasts, stands, type Ease } from './motion';
   import { longer } from './pen.svelte';
   import type { Film } from './state.svelte';
 
@@ -125,7 +126,7 @@
 
   // ---- What is written under the line of the selected one, and the settings of the point that is picked
 
-  const eases: Record<Ease, Key> = { soft: 'easeSoft', even: 'easeEven', jump: 'easeJump' };
+  const eases: Record<Ease, Key> = { soft: 'easeSoft', even: 'easeEven', jump: 'easeJump', accelerate: 'easeFast', decelerate: 'easeSlow', spring: 'easeSpring', bounce: 'easeBounce', shake: 'easeShake' };
   const pencil = document.createElement('canvas').getContext('2d')!;
   /** How wide a word is there, with some room beside it. */
   const wide = (word: string) => {
@@ -230,7 +231,7 @@
       {:else}<div>{@render choice('disappears', [[undefined, 'atOnce'], ['fade', 'fading']], d.out, (v) => f.pen.setOut(v as 'fade'))}{#if d.out}{@render long(d, 'out')}{/if}</div>{/if}
     {:else}
       <b class="part">{nameOfPart(d, which)}</b>
-      <div>{#if stands(d, keyOf(which))}<span class="rest">{t('rowRest')}</span>{:else}{@render choice('wayNext', EASES.map((e) => [e, eases[e]]), d.keys![keyOf(which)].ease, (v) => f.pen.setEase(v as 'soft'))}{/if}
+      <div>{#if stands(d, keyOf(which))}<span class="rest">{t('rowRest')}</span>{:else}<EaseMenu {eases} cover={hides} value={d.keys![keyOf(which)].ease} pick={(e) => f.pen.setEase(e)} />{/if}
         {#if which !== 'in'}<button type="button" class="bin" aria-label={t('keyRemove')} title="{t('keyRemove')} (Del)" onclick={() => f.pen.removeStop()}><Icon name="trash" size={16} /></button>{/if}</div>
     {/if}
   </div>

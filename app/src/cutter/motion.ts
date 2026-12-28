@@ -6,8 +6,9 @@ import { bendOf, corners, isBox, type Point, type Shape } from '../editor/doc';
 import { fromBox, isText, textBox } from '../editor/text';
 import type { Drawn } from './draws';
 
-export type Ease = 'soft' | 'even' | 'jump';
-export const EASES: Ease[] = ['soft', 'even', 'jump'];
+export type Ease = 'soft' | 'even' | 'jump' | 'accelerate' | 'decelerate' | 'spring' | 'bounce' | 'shake';
+export const EASES: Ease[] = ['soft', 'even', 'jump', 'accelerate', 'decelerate', 'spring', 'bounce', 'shake'];
+export const allowedEase = (e: Ease, cover: boolean) => !cover || !['spring', 'bounce', 'shake'].includes(e);
 
 const PLACE = ['x1', 'y1', 'x2', 'y2', 'bend', 'tail', 'pts', 'size', 'box', 'pad', 'rot'] as const;
 export type Place = Pick<Shape, (typeof PLACE)[number]>;
@@ -74,13 +75,13 @@ function between(a: Shape, b: Shape, u: number): Shape {
   }
   if (a.tail && b.tail) n.tail = both(a.tail, b.tail);
   if (a.pts && b.pts && a.pts.length === b.pts.length) n.pts = a.pts.map((p, i) => both(p, b.pts![i]));
-  if (a.size && b.size) n.size = mix(a.size, b.size);
-  if (a.pad || b.pad) n.pad = mix(a.pad ?? 0, b.pad ?? 0);
+  if (a.size && b.size) n.size = Math.max(1, mix(a.size, b.size));
+  if (a.pad || b.pad) n.pad = Math.max(0, mix(a.pad ?? 0, b.pad ?? 0));
   if (!isText(a.k)) return n;
   if (a.box || b.box) {
     // Without a side of its own it is as large there as its text.
     const side = (i: 0 | 1, of: 'w' | 'h') => (a.box?.[i] || b.box?.[i] ? mix(a.box?.[i] || textBox(a)[of], b.box?.[i] || textBox(b)[of]) : 0);
-    n.box = [side(0, 'w'), side(1, 'h')];
+    n.box = [Math.max(0, side(0, 'w')), Math.max(0, side(1, 'h'))];
   }
   const turn = ((((b.rot ?? 0) - (a.rot ?? 0) + 180) % 360) + 360) % 360 - 180;
   if (!turn) return n;
@@ -90,7 +91,23 @@ function between(a: Shape, b: Shape, u: number): Shape {
   return { ...m, x1: m.x1 + to[0] - now[0], y1: m.y1 + to[1] - now[1] };
 }
 
-const speed: Record<Ease, (u: number) => number> = { soft: (u) => u * u * (3 - 2 * u), even: (u) => u, jump: () => 0 };
+// The menu, the editor and rendered frames share the same curves.
+export const speed: Record<Ease, (u: number) => number> = {
+  soft: u => u * u * (3 - 2 * u),
+  even: u => u,
+  jump: u => u < 1 ? 0 : 1,
+  accelerate: u => u * u,
+  decelerate: u => u * (2 - u),
+  spring: u => 1 + (u - 1) ** 2 * (2.6 * u - 1),
+  bounce: u => {
+    const x = u * 2.75;
+    if (x < 1) return x * x;
+    if (x < 2) return (x - 1.5) ** 2 + 0.75;
+    if (x < 2.5) return (x - 2.25) ** 2 + 0.9375;
+    return (x - 2.625) ** 2 + 0.984375;
+  },
+  shake: u => u + 0.36 * u * (1 - u) * Math.sin(10 * Math.PI * u),
+};
 
 /** Is it not the same on every picture? */
 export const changes = (d: Drawn) => !!(d.keys || d.in || d.out);
@@ -132,7 +149,7 @@ function placeAt(d: Drawn, t: number): Shape {
   else if (i < 0) s = full(keys[keys.length - 1]);
   else {
     const a = keys[i - 1], b = keys[i];
-    const u = speed[a.ease]((t - a.t) / (b.t - a.t));
+    const u = speed[allowedEase(a.ease, d.s.k === 'cover') ? a.ease : 'soft']((t - a.t) / (b.t - a.t));
     s = u ? between(full(a), full(b), u) : full(a);
   }
   return s;
@@ -231,7 +248,7 @@ export function readKeys(raw: unknown, k: Shape['k']): Key[] {
     const s = q?.s;
     if (!s || !n(q.t) || ![s.x1, s.y1, s.x2, s.y2].every(n) || ![s.size, s.pad, s.rot].every((v) => v === undefined || n(v))) continue;
     if ((s.tail && !point(s.tail)) || (s.box && !point(s.box)) || (s.bend && !(Array.isArray(s.bend) && s.bend.length === 2 && s.bend.every(point))) || (s.pts && !(Array.isArray(s.pts) && s.pts.every(point)))) continue;
-    out.push({ t: Math.round(q.t), s: placeOf({ ...s, id: '', k }), ease: EASES.includes(q.ease) ? q.ease : 'soft' });
+    out.push({ t: Math.round(q.t), s: placeOf({ ...s, id: '', k }), ease: EASES.includes(q.ease) && allowedEase(q.ease, k === 'cover') ? q.ease : 'soft' });
   }
   return out.sort((a, b) => a.t - b.t).filter((q, i, l) => !i || q.t > l[i - 1].t);
 }
