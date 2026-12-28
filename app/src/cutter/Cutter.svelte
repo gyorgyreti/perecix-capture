@@ -17,7 +17,7 @@
   import Logo from '../lib/Logo.svelte';
   import { clock, FPS } from '../lib/time';
   import { t, ui } from '../lib/ui.svelte';
-  import { EASES, plain, samePlace, stands, trailOf } from './motion';
+  import { plain, samePlace, trailOf } from './motion';
   import { TOOLS } from './pen.svelte';
   import Rows from './Rows.svelte';
   import SavePanel from './SavePanel.svelte';
@@ -36,12 +36,11 @@
   /** Where the selected drawing is at its points, and the way between them. */
   const way = $derived.by(() => {
     if (!f || !pen!.on || f.playing || !drawn || pen!.writing) return null;
-    const trail = trailOf(drawn, 14 * f.unit), which = pen!.stop?.which, at = which === 'in' ? 0 : which, now = pen!.shape;
+    const trail = trailOf(drawn, 14 * f.unit), here = pen!.stops.find((p) => p.which !== 'out' && p.t === f!.t)?.which, at = here === 'in' ? 0 : here, now = pen!.shape;
     // A covering would hide the picture, and a spotlight darken it, once more for every point.
     const ghosts = drawn.s.k === 'cover' || drawn.s.k === 'spot' ? [] : trail.looks.filter((s) => !now || !samePlace(s, now)).slice(0, 12);
     return { lines: trail.lines, stops: trail.stops.map(({ p, n }) => ({ p, name: n.map((i) => i + 1).join(', '), on: n.some((i) => i === at) })), ghosts: ghosts.map((s) => ({ ...s, show: 0.28 })) };
   });
-  const easeNames = { soft: 'easeSoft', even: 'easeEven', jump: 'easeJump' } as const;
 
   const mac = app.info.platform === 'macos', cmd = (k: string, shift = false) => (mac ? `${shift ? '⇧' : ''}⌘${k}` : `Ctrl+${shift ? 'Shift+' : ''}${k}`);
 
@@ -162,7 +161,7 @@
     }
     if (k === 'd' && !e.altKey) p.on ? p.end() : p.begin();
     else if (!p.drawn || f!.sel || f!.cut) return false;
-    // Where it has no point it does nothing: the whole drawing is removed in the side panel.
+    // A drawing with points is removed in the side panel, so that it is not lost instead of one of them.
     else if (k === 'delete' || k === 'backspace') p.removeStop();
     else if (k === 'e' && !e.altKey) p.disappear();
     else if (k === 'p' && !e.altKey) p.addStop();
@@ -181,6 +180,7 @@
       if (asking || menu || panel) asking = menu = panel = false;
       else if (f.sel || f.cut) f.clear();
       else if (f.pen.writing) f.pen.stopWriting();
+      else if (f.pen.stop) f.pen.leaveStop();
       else if (f.pen.sel) f.pen.sel = null;
       else if (f.pen.tool !== 'cursor') f.pen.pick('cursor');
       else f.pen.end();
@@ -224,34 +224,10 @@
 
 <svelte:window onkeydown={keydown} onpointerdown={(e) => !(e.target as HTMLElement).closest('.pop') && (menu = false)} />
 
-<!-- The point of the selected drawing at the red line, in the side panel. -->
-{#snippet point()}
-  {const p = $derived(pen!), d = $derived(drawn!), stop = $derived(p.stop), hides = $derived(d.s.k === 'cover')}
-  <div class="point">
-    {#if stop}
-      <p><i>{#if stop.which === 'out'}<Icon name="x" size={13} />{:else}{stop.which === 'in' ? 1 : stop.which + 1}{/if}</i><b>{t(stop.which === 'in' ? 'appears' : stop.which === 'out' ? 'disappears' : 'placed')}</b><span class="muted">{tenths(stop.t)}</span></p>
-      {#if hides && typeof stop.which === 'string'}<p class="muted">{t('coverAtOnce')}</p>
-      {:else if stop.which === 'in'}
-        {@render choice('howIn', [[undefined, 'atOnce'], ['fade', 'fading'], ...(d.s.k === 'arrow' ? [['draw', 'beingDrawn'] as ['draw', Key]] : [])], d.in, (v) => p.setIn(v as 'fade'))}
-      {:else if stop.which === 'out'}
-        {@render choice('howOut', [[undefined, 'atOnce'], ['fade', 'fading']], d.out, (v) => p.setOut(v as 'fade'))}
-      {/if}
-      {#if p.leaving >= 0}
-        {#if stands(d, p.leaving)}<p class="muted">{t('standsHint')}</p>
-        {:else}{@render choice('wayNext', EASES.map((e) => [e, easeNames[e]]), d.keys![p.leaving].ease, (v) => p.setEase(v as 'soft'))}{/if}
-      {:else if stop.which !== 'out'}
-        {#if stop.which !== 'in'}<p class="muted">{t('lastPlace')}</p>{:else if d.at[1] === f!.all}<p class="muted">{t('tillEnd')}</p>{/if}
-      {/if}
-    {:else if p.seen}<p class="muted">{t('noPoint')}</p>
-    {:else}
-      <p class="muted">{t('notHere')}</p>
-      <button type="button" class="btn danger" onclick={() => p.remove()}><Icon name="trash" />{t('remove')}</button>
-    {/if}
-  </div>
-{/snippet}
-{#snippet choice(name: Key, all: [string | undefined, Key][], now: string | undefined, pick: (v: string | undefined) => void)}
-  <h3 class="label">{t(name)}</h3>
-  <div class="two" role="group" aria-label={t(name)}>{#each all as [v, text] (text)}<button type="button" aria-pressed={now === v} onclick={() => pick(v)}>{t(text)}</button>{/each}</div>
+<!-- The settings beside the picture belong to a drawing that is seen: this is instead of them. -->
+{#snippet away()}
+  <p class="muted">{t('notHere')}</p>
+  <button type="button" class="btn danger" onclick={() => pen!.remove()}><Icon name="trash" />{t('remove')}</button>
 {/snippet}
 
 <div class="cutter">
@@ -311,7 +287,7 @@
         </div>
       {/if}
     </main>
-    {#if pen?.on && !broken}<Panel ed={pen} {stage} first={drawn ? point : undefined} />{/if}
+    {#if pen?.on && !broken}<Panel ed={pen} {stage} first={drawn && !pen.seen ? away : undefined} />{/if}
   </div>
 
   {#if f && !broken}
@@ -331,7 +307,7 @@
         <button type="button" class="btn whole" title="0" onclick={() => f!.zoomTo(1)}>{t('wholeVideo')}</button>
       </div>
       <Timeline {f} {seconds} />
-      {#if f.c.draws.length}<Rows {f} time={tenths} />{/if}
+      {#if f.c.draws.length}<Rows {f} time={tenths} {seconds} />{/if}
       <div class="under">
         {#if f.sel}
           <div class="act" style="--at: {middle}%"><span>{t('selected')}: <b>{seconds(f.sel[1] - f.sel[0])}</b></span>
@@ -658,63 +634,6 @@
     box-shadow: 0 4px 14px rgba(20, 20, 20, 0.12);
     transform: translateX(-50%);
     white-space: nowrap;
-  }
-  .point {
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-    padding: 12px;
-    border: 1px solid var(--border-strong);
-    border-radius: 12px;
-  }
-  .point p,
-  .point h3 {
-    margin: 0;
-  }
-  .point .muted {
-    font-size: 13px;
-  }
-  .point p:first-child {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .point p span {
-    margin-left: auto;
-    font-variant-numeric: tabular-nums;
-  }
-  .point i {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    background: #2563eb;
-    color: #ffffff;
-    font-size: 13px;
-    font-style: normal;
-    font-weight: 700;
-  }
-  .two {
-    display: flex;
-    padding: 3px;
-    border-radius: 10px;
-    background: var(--surface-2);
-  }
-  .two button {
-    flex: 1;
-    height: 30px;
-    padding: 0 3px;
-    font-size: 12.5px;
-    border: 0;
-    border-radius: 7px;
-    background: transparent;
-  }
-  .two button[aria-pressed='true'] {
-    background: var(--surface);
-    box-shadow: 0 1px 3px rgba(20, 20, 20, 0.16);
-    font-weight: 600;
   }
   .act span {
     margin-right: 4px;

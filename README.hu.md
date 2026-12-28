@@ -106,15 +106,18 @@ A **Beállítások → Gyorsbillentyűk** résznél mást is választhatsz, vagy
   kijelölést a közepénél fogva arrébb húzhatod, a két szélénél fogva átméretezheted. A zöld fogók az elejét és a végét vágják le.
   Ami kikerült, csíkosan ott marad: kattints rá, és rakd vissza. Az eredeti felvétel sosem változik.
 - **Rajzolás a videóra:** nyomd meg a Rajzolás gombot, válassz a képszerkesztő eszközei közül (nyíl, keret, szöveg, lépés,
-  kitakarás és a többi), és rajzolj a megállított videóra. A rajz ott jelenik meg, ahol a videóban tartasz, és a végéig látszik.
-  Ha előbb kell eltűnnie, menj oda, és nyomd meg az áthúzott szemet vagy az E billentyűt. Azonnal vagy áttűnéssel jelenik meg
-  és tűnik el, a nyíl pedig meg is rajzolódhat. A kitakarás ugyanígy működik, de mindig azonnal: áttűnés közben olvasható lenne,
-  ami alatta van. Ha az egész videón kell, előbb menj az elejére. A rajzok mentéskor kerülnek a videóra, és bármikor átírhatók.
-- **A rajz mozoghat is:** minden rajznak van egy sora az idővonal alatt, az egész videó hosszában. Kattints a kijelölt rajz kék
-  vonalára, ettől ott egy új pont lesz. Utána húzd a rajzot a képen oda, ahol akkor lennie kell, és az egyik ponttól a másikig
-  mozog. Így a kitakarás követheti, amit takar, a nyíl pedig fordulhat, nyúlhat és hajolhat is. Két egyforma pont között a rajz
-  áll. Oldalt választod ki, hogy a következő pontig lágyan, egyenletesen vagy ugorva menjen. A pontokat időben is húzhatod, az
-  elsőt is, ahol megjelenik, és az utolsót is, ahol eltűnik.
+  kitakarás és a többi), és rajzolj a megállított videóra. A rajz ott jelenik meg, ahol a videóban tartasz. Minden rajznak van
+  egy sora az idővonal alatt, az egész videó hosszában, a végén egy ✕ jellel: ezt húzd oda, ahol a rajznak el kell tűnnie.
+  A kitakarás is onnan látszik, ahová leteszed, ezért ha az egész videón kell, előbb menj az elejére. A rajzok mentéskor
+  kerülnek a videóra, és bármikor átírhatók.
+- **A rajz mozoghat is:** kattints a kijelölt rajz kék vonalára, ettől ott egy új pont lesz. Utána húzd a rajzot a képen oda, ahol
+  akkor lennie kell, és az egyik ponttól a másikig mozog. Így a kitakarás követheti, amit takar, a nyíl pedig fordulhat, nyúlhat
+  és hajolhat is. Két egyforma pont között a rajz áll. A pontokat időben is húzhatod. Az ✕ mögöttiek elhalványulnak és nem
+  számítanak, de megmaradnak.
+- **Hogyan mozogjon:** kattints egy pontra, és fölötte ott vannak a beállításai. Itt választod ki, hogy a rajz a következő pontig
+  lágyan, egyenletesen vagy ugorva menjen; a vonalnak ez a szakasza közben sárga. Az első pontnál és az ✕-nél azt állítod be, hogy
+  azonnal vagy áttűnéssel jelenjen meg és tűnjön el, és mennyi idő alatt. A nyíl meg is rajzolódhat. A kitakarás mindig azonnali:
+  áttűnés közben olvasható lenne, ami alatta van.
 - **Mentés:** MP4 vagy GIF, eredeti vagy kisebb méretben, az egész vagy csak a kijelölt rész, a választott mappába
   (`Videók/Perecix Capture`, Macen `Filmek/Perecix Capture`). Meglévő fájlt sosem ír felül.
 - **A könyvtárban** egy videó két azonos nevű fájl: a felvétel (`.mp4`), valamint a vágásai és a rajzai (`.pcapture`). A felvételben
