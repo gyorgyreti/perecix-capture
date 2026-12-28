@@ -600,6 +600,10 @@ def film():
             cover, frame = draws(2)
             assert cover["s"]["k"] == "cover" and cover["at"] == [0, pictures_in] and "in" not in cover, cover
             assert frame["s"]["k"] == "rect" and frame["at"] == [30, pictures_in] and frame["in"] == "fade", frame
+            assert frame["inFor"] == 15 and "Appears" not in words("main"), frame
+            app.js("main", "document.querySelector('.point[title]').click(), 1")
+            app.until("the settings of its first point", lambda: app.js("main", "document.querySelector('.point-bar')?.innerText.includes('0.5 s')"))
+            app.shot("main", "cutter-point")
             there("main", "At once")
             app.until("it appears at once", lambda: "in" not in doc()["draws"][1])
             app.shot("main", "cutter-drawing")
@@ -607,18 +611,20 @@ def film():
 
             # It moves to the top right, and then it disappears.
             onwards(4)
-            app.until("four pictures later", lambda: "There is no point here" in words("main"))
+            app.until("the settings are away", lambda: not app.js("main", "!!document.querySelector('.point-bar')"))
             put((.6, .5), (.6, .3))
             keys = app.until("its second point", lambda: (lambda k: k if len(k) == 2 else None)(doc()["draws"][1].get("keys", [])))
             assert [k["t"] for k in keys] == [30, 34] and keys[1]["s"]["y1"] < keys[0]["s"]["y1"] - 20 and abs(keys[1]["s"]["x1"] - keys[0]["s"]["x1"]) < 2, keys
             app.shot("main", "cutter-moving")
             onwards(4), key("e")
             gone = app.until("it disappears", lambda: (lambda d: d if d["at"][1] < pictures_in else None)(doc()["draws"][1]))
-            assert gone["at"] == [30, 39] and gone["out"] == "fade" and len(gone["keys"]) == 2, gone
+            assert gone["at"] == [30, 39] and gone["out"] == "fade" and gone["stay"] and len(gone["keys"]) == 2, gone
             app.shot("main", "cutter-disappears")
             check("a drawing moves from point to point, and disappears")
 
-            key("Escape"), key("Escape"), key("Escape")
+            # The settings of its end, the selection, the tool, and the tools.
+            for _ in range(4):
+                key("Escape")
             app.until("the tools are away", lambda: not app.js("main", "!!document.querySelector('.over.draws')"))
             key("Home"), key("k")
             app.until("the frame", lambda: "Frame saved" in words("main") and len(saved()) == 2)

@@ -156,7 +156,7 @@
 </script>
 
 <!-- A click anywhere else puts the settings of the point away. -->
-<svelte:window onpointerdown={(e) => (e.target as Element).closest?.('.bar, .row.on') || f.pen.leaveStop()} />
+<svelte:window onpointerdown={(e) => (e.target as Element).closest?.('.point-bar, .row.on') || f.pen.leaveStop()} />
 
 {#snippet choice(name: Key, all: [string | undefined, Key][], now: string | undefined, pick: (v: string | undefined) => void)}
   <span class="group" role="group" aria-label={t(name)}>{#each all as [v, text] (text)}<button type="button" aria-pressed={now === v} onclick={() => pick(v)}>{t(text)}</button>{/each}</span>
@@ -219,7 +219,7 @@
   {const hides = $derived(d.s.k === 'cover')}
   {const both = $derived(which === 'in' && !hides)}
   <!-- svelte-ignore a11y_interactive_supports_focus -->
-  <div onmousedown={unfocused} class={['bar', both && 'both']} role="toolbar" aria-label={t('pointSettings')} bind:offsetWidth={barWide} style="top: {bar.top}px; left: {bar.left}px; --at: {bar.x - bar.left}px">
+  <div onmousedown={unfocused} class={['point-bar', both && 'both']} role="toolbar" aria-label={t('pointSettings')} bind:offsetWidth={barWide} style="top: {bar.top}px; left: {bar.left}px; --at: {bar.x - bar.left}px">
     {#if both}
       <b>{t('appears')}</b>
       <div>{@render choice('appears', [[undefined, 'atOnce'], ['fade', 'fading'], ...(d.s.k === 'arrow' ? [['draw', 'beingDrawn'] as ['draw', Key]] : [])], d.in, (v) => f.pen.setIn(v as 'fade'))}{#if d.in}{@render long(d, 'in')}{/if}</div>
@@ -436,7 +436,7 @@
     color: #ffffff;
     font-weight: 600;
   }
-  .bar {
+  .point-bar {
     position: absolute;
     z-index: 20;
     display: grid;
@@ -447,12 +447,13 @@
     padding: 5px 6px 5px 12px;
     border-radius: 10px;
     background: #26282b;
-    box-shadow: 0 4px 16px rgba(20, 20, 20, 0.3);
+    /* Its edge is seen in the dark theme too. */
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 4px 16px rgba(20, 20, 20, 0.3);
     color: #ffffff;
     font-size: 13px;
     transform: translateY(-100%);
   }
-  .bar::after {
+  .point-bar::after {
     content: '';
     position: absolute;
     top: 100%;
@@ -462,12 +463,12 @@
     border-bottom: 0;
     border-top-color: #26282b;
   }
-  .bar div {
+  .point-bar div {
     display: flex;
     align-items: center;
     gap: 6px;
   }
-  .bar .part {
+  .point-bar .part {
     color: #f7b13c;
   }
   .rest {
@@ -480,7 +481,7 @@
     border-radius: 7px;
     background: #3b3e42;
   }
-  .bar button {
+  .point-bar button {
     height: 30px;
     padding: 0 11px;
     border: 0;
@@ -490,18 +491,18 @@
     font-size: 13px;
     white-space: nowrap;
   }
-  .bar button:hover:not(:disabled) {
+  .point-bar button:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.16);
   }
-  .bar button:disabled {
+  .point-bar button:disabled {
     opacity: 0.35;
   }
-  .bar button[aria-pressed='true'] {
+  .point-bar button[aria-pressed='true'] {
     background: #ffffff;
     color: #1b1d1f;
     font-weight: 600;
   }
-  .bar .bin {
+  .point-bar .bin {
     display: inline-flex;
     align-items: center;
     padding: 0 8px;

@@ -107,15 +107,18 @@ Others can be chosen, or turned off, in **Settings → Shortcuts**.
   selection can be moved by its middle and made longer or shorter by its two ends. The green handles cut off the beginning and the end.
   What was taken out stays there striped: click it and put it back. The original recording never changes.
 - **Drawing on the video:** press Draw, choose a tool of the picture editor (arrow, frame, text, step, cover and the others) and
-  draw on the stopped video. The drawing appears where you are in the video, and stays until the end. To make it disappear, go
-  there and press the crossed-out eye, or E. It appears and disappears at once or fading, and an arrow can also draw itself.
-  A cover works the same way, but always at once: while fading, what is under it could be read. To hide something all through
-  the video, go to its beginning first. The drawings get onto the video when it is saved, and can be changed any time.
-- **A drawing can move:** every drawing has a row under the time line, as long as the whole video. Click on the blue line of the
-  selected one: that makes a point there. Then drag the drawing on the picture to where it should be at that time, and it moves
-  from one point to the next. This way a cover can follow what it hides, and an arrow can also turn, grow and bend. Between two
-  equal points it stands still. In the side panel you choose whether it goes on to the next point softly, evenly or with a jump.
-  The points can be dragged in time, also the first one, where it appears, and the last one, where it disappears.
+  draw on the stopped video. The drawing appears where you are in the video. Every drawing has a row under the time line, as long
+  as the whole video, with an ✕ at its end: drag that to where the drawing should disappear. A cover is seen from where you put it
+  too, so to hide something all through the video, go to its beginning first. The drawings get onto the video when it is saved,
+  and can be changed any time.
+- **A drawing can move:** click on the blue line of the selected one: that makes a point there. Then drag the drawing on the picture
+  to where it should be at that time, and it moves from one point to the next. This way a cover can follow what it hides, and an
+  arrow can also turn, grow and bend. Between two equal points it stands still. The points can be dragged in time. Those behind the
+  ✕ turn faint and do not count, but they are kept.
+- **How it moves:** click on a point, and its settings are above it. There you choose whether the drawing goes on to the next point
+  softly, evenly or with a jump; that part of the line is yellow meanwhile. At the first point and at the ✕ you choose whether it
+  appears and disappears at once or fading, and how long that takes. An arrow can also draw itself. A cover is always at once: while
+  fading, what is under it could be read.
 - **Saving:** MP4 or GIF, in the original size or smaller, the whole or only the selected part, into the chosen folder
   (`Videos/Perecix Capture`, on a Mac `Movies/Perecix Capture`). A file that is already there is never overwritten.
 - **In the library** a video is two files with the same name: the recording (`.mp4`), and its cuts and drawings (`.pcapture`). The
