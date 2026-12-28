@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { receive } from './receive.mjs';
+import { receive, checks } from './receive.mjs';
 
 const key = 'a'.repeat(40);
 const bytes = Buffer.from('local test payload');
@@ -46,4 +46,16 @@ test('fall back on ambiguity, absence and network failure', () => {
   assert.equal(receive('mac', key, github(source('mac', 10), source('mac', 30))), undefined);
   assert.equal(receive('windows', key, github()), undefined);
   assert.equal(receive('windows', key, () => { throw Error('offline'); }), undefined);
+});
+
+test('require both matching test executables and the installer revision', () => {
+  for (const platform of ['mac', 'windows']) {
+    const suffix = platform === 'mac' ? '' : '.exe';
+    const files = { ['drive'+suffix]: digest, ['record'+suffix]: digest };
+    const read = name => name === 'checks.json' ? JSON.stringify({ platform, key, commit: key, files }) : bytes;
+    assert.equal(checks(platform, key, key, read).length, 2);
+    assert.throws(() => checks(platform, key, 'bad', read));
+    delete files['record'+suffix];
+    assert.throws(() => checks(platform, key, key, read));
+  }
 });

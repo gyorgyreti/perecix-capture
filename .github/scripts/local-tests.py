@@ -2,7 +2,7 @@
 import os, sys, json, subprocess as sp, time, threading, re, hashlib, shutil
 from pathlib import Path
 
-platform, revision, key, folder = sys.argv[1:]
+platform, revision, key, folder, mode, shell = sys.argv[1:]
 out = Path(folder).resolve()
 run = os.getenv('CAPTURE_RUN', revision[:8] + '-' + str(int(time.time())))
 if not re.fullmatch('[a-zA-Z0-9_-]{1,48}', run):
@@ -10,7 +10,7 @@ if not re.fullmatch('[a-zA-Z0-9_-]{1,48}', run):
 root = Path.cwd()
 status = out.parent / 'progress.json'
 relay = os.getenv('CAPTURE_MONITOR_REPO')
-data = dict(run=run, sha=revision, platform=platform, start=time.time(), steps=[], state='running')
+data = dict(mode=mode,run=run, sha=revision, platform=platform, start=time.time(), steps=[], state='running')
 done = threading.Event()
 changed = threading.Event()
 def save():
@@ -39,6 +39,11 @@ save()
 sender = threading.Thread(target=publish, daemon=True)
 if relay:
     sender.start()
+else:
+    def heartbeat():
+        while not done.wait(12):
+            status.touch(exist_ok=True)
+    threading.Thread(target=heartbeat, daemon=True).start()
 
 def execute(name, args, cwd=root):
     item = dict(id=name, start=time.time())
@@ -99,14 +104,19 @@ try:
         shutil.copyfile(source,out/name)
         files[name]=hashlib.sha256((out/name).read_bytes()).hexdigest()
     (out/'checks.json').write_text(json.dumps(dict(key=key,commit=revision,platform=platform,files=files)),encoding='utf8')
+    stage = [shell,'.github/scripts/stage-local.sh',platform,revision,key,out.as_posix()]
+    if mode != '--tests-only':
+        execute('installer',stage+['installer'])
+    if mode == '--hand':
+        execute('upload',stage+['upload'])
     data['state']='success'
 finally:
     if data['state']!='success':
         data['state']='failure'
     data['end']=time.time()
     save()
+    done.set()
     if relay:
-        done.set()
         changed.set()
         sender.join(26)
     print(json.dumps(data), flush=True)
