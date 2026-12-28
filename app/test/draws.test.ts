@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readCuts, take } from '../src/cutter/cuts.ts';
 import { behind, blank, changed, copyOf, fresh, pointAt, readDraws, repointed, seenAt, SHORT, stops, unpointed, type Drawn, type Which } from '../src/cutter/draws.ts';
 import { outwards, planned, together, turns, wanted } from '../src/cutter/layers.ts';
-import { keyed, lookAt, readKeys, same, stands, trailOf, goesOn, lasts, LASTS, type Ease, type Key } from '../src/cutter/motion.ts';
+import { EASES, speed, keyed, lookAt, readKeys, same, stands, trailOf, goesOn, lasts, LASTS, type Ease, type Key } from '../src/cutter/motion.ts';
 import { newDoc, type Shape } from '../src/editor/doc.ts';
 
 const shape = (id: string, k = 'arrow', more: Partial<Shape> = {}) => ({ id, k, x1: 1, y1: 2, x2: 30, y2: 40, ...more }) as Shape;
@@ -53,6 +53,31 @@ test('a covering has whole pixels, outwards', () => {
 const key = (t: number, x: number, ease: Ease = 'even'): Key => ({ t, s: { x1: x, y1: 0, x2: x + 10, y2: 20 }, ease });
 const moving = (id: string, a: number, b: number, keys: Key[], k = 'rect', more: Partial<Shape> = {}): Drawn => ({ ...drawn(id, a, b, k, more), keys });
 const xs = (d: Drawn, ...ts: number[]) => ts.map((t) => Math.round(lookAt(d, t).x1 * 100) / 100);
+
+test('all motion curves survive saving and land on the next point', () => {
+  for (const ease of EASES) {
+    const keys = [key(0, 0, ease), key(100, 100)];
+    assert.equal(readKeys(keys, 'arrow')[0].ease, ease);
+    const d = moving('a', 0, 120, keys);
+    assert.deepEqual(xs(d, 0, 100), [0, 100]);
+    assert.equal(speed[ease](0), 0);
+    assert.equal(speed[ease](1), 1);
+    for (let i = 1; i < 100; i++) assert.ok(Math.abs(lookAt(d, i).x1 - 100 * speed[ease](i / 100)) < 1e-6);
+  }
+  assert.equal(speed.accelerate(.5), .25);
+  assert.equal(speed.decelerate(.5), .75);
+  assert.ok(speed.spring(.7) > 1);
+  assert.ok(speed.bounce(.4) > speed.bounce(.5));
+  assert.ok(speed.shake(.45) > speed.shake(.55));
+});
+
+test('covers do not inherit overshooting or oscillating motion', () => {
+  for (const e of ['spring', 'bounce', 'shake'] as const) {
+    const keys = [key(0, 0, e), key(100, 100)];
+    assert.equal(readKeys(keys, 'cover')[0].ease, 'soft');
+    assert.deepEqual(xs(moving('c', 0, 120, keys, 'cover'), 50), [50]);
+  }
+});
 
 test('between two points it goes from one to the other, outside of them it stays', () => {
   const d = moving('a', 0, 60, [key(10, 0), key(20, 100, 'jump'), key(30, 200, 'soft'), key(50, 300)]);

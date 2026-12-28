@@ -115,8 +115,9 @@ Others can be chosen, or turned off, in **Settings → Shortcuts**.
   to where it should be at that time, and it moves from one point to the next. This way a cover can follow what it hides, and an
   arrow can also turn, grow and bend. Between two equal points it stands still. The points can be dragged in time. Those behind the
   ✕ turn faint and do not count, but they are kept.
-- **How it moves:** click on a point, and its settings are above it. There you choose whether the drawing goes on to the next point
-  softly, evenly or with a jump; that part of the line is yellow meanwhile. At the first point and at the ✕ you choose whether it
+- **Motion between points** — Click a point and open the motion menu above it. Hover over a row to preview
+  Soft, Even, Jump, Accelerate, Decelerate, Spring, Bounce or Shake. The yellow line shows the selected segment.
+  Covers omit Spring, Bounce and Shake. At the first point and at the ✕ you choose whether it
   appears and disappears at once or fading, and how long that takes. An arrow can also draw itself. A cover is always at once: while
   fading, what is under it could be read.
 - **Saving:** MP4 or GIF, in the original size or smaller, the whole or only the selected part, into the chosen folder

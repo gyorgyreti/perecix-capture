@@ -6,6 +6,9 @@
 # Build leaves an artifact named tested-<key> once all its jobs have passed. Only runs of our own branches count: a pull
 # request from a fork can leave an artifact with any name.
 set -euo pipefail
+if ! command -v sha256sum >/dev/null; then
+  sha256sum() { shasum -a 256; }
+fi
 case "$1" in
   key) git ls-tree -r HEAD | grep -vE '\.md$|\.github/(workflows/release\.yml|scripts/(latest\.mjs|assemble\.sh|publish\.sh|restart-lost\.sh))$' | sha256sum | cut -c1-40 ;;
   find)
