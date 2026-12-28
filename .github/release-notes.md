@@ -1,6 +1,6 @@
-**New in 1.5.0** — Choose from eight motion effects between points in a video drawing. Hover over a curve to preview the movement without changing the video. Covers keep five options, excluding Spring, Bounce and Shake.
+**New in 1.5.1** — Back returns to your pictures and videos from either editor. Delete now removes a selected video drawing even when it has motion points. To keep the drawing, select the point you want to delete first.
 
-**Újdonság az 1.5.0-ban** – A videóra rajzolt elemek két pont között nyolcféleképpen mozoghatnak. Ha egy mozgás fölé viszed az egeret, a sárga pötty megmutatja a hatást. Kitakarásnál öt lehetőség marad, a Rugózik, Pattan és Rezeg kimarad.
+**Újdonság az 1.5.1-ben** – A Vissza gomb mindkét szerkesztőből a képek és videók listájára visz. A Delete már a többpontos videórajzot is törli. Ha csak egy pontot szeretnél törölni, előbb jelöld ki azt.
 
 Install: *_x64-setup.exe on Windows, *.dmg on macOS 14 or newer (Apple silicon and Intel), and for Chrome Settings → Chrome extension in the app (perecix-capture-extension-*.zip is for using the extension without the app). An installed copy offers the update by itself, and refreshes the extension it has unpacked. See the README for the first start.
 

@@ -131,7 +131,7 @@ A **Beállítások → Gyorsbillentyűk** résznél mást is választhatsz, vagy
 | ← → | egy képkocka; Shifttel egy másodperc |
 | Home, End | a kész videó eleje és vége |
 | I, O | a kijelölés eleje és vége, vagy a kijelölt rajz itt jelenik meg és tűnik el |
-| Delete | kiveszi a kijelölést, visszarakja a kiválasztott részt, vagy törli a rajz kiválasztott pontját |
+| Delete | kiveszi a kijelölést, visszarakja a kiválasztott részt, vagy törli a kijelölt rajzot vagy annak kijelölt pontját |
 | S | vágás itt |
 | D | rajzolás a videóra, és vissza; az Esc is visszavisz |
 | E | a kijelölt rajz itt tűnjön el |

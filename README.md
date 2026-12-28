@@ -131,7 +131,7 @@ Others can be chosen, or turned off, in **Settings → Shortcuts**.
 | ← → | a frame; with Shift a second |
 | Home, End | the beginning and the end of the finished video |
 | I, O | the beginning and the end of the selection, or where the selected drawing appears and disappears |
-| Delete | takes out the selection, puts back the picked part, or removes the picked point of a drawing |
+| Delete | takes out the selection, puts back the picked part, or removes the selected drawing or its selected point |
 | S | split here |
 | D | draw on the video, and back; Esc also goes back |
 | E | the selected drawing disappears here |
