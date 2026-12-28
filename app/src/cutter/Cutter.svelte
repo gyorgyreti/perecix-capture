@@ -161,8 +161,13 @@
     }
     if (k === 'd' && !e.altKey) p.on ? p.end() : p.begin();
     else if (!p.drawn || f!.sel || f!.cut) return false;
-    // A drawing with points is removed in the side panel, so that it is not lost instead of one of them.
-    else if (k === 'delete' || k === 'backspace') p.removeStop();
+    // Holding Delete after removing a point must not also remove its drawing.
+    else if (k === 'delete' || k === 'backspace') {
+      if (!p.writing) {
+        if (p.stop) p.removeStop();
+        else p.remove();
+      }
+    }
     else if (k === 'e' && !e.altKey) p.disappear();
     else if (k === 'p' && !e.altKey) p.addStop();
     else if (!s) return false;
@@ -187,6 +192,7 @@
       return;
     }
     if (target.closest('input:not([type=range]):not([type=checkbox]), textarea') || asking) return;
+    if (e.repeat && (k === 'delete' || k === 'backspace')) return e.preventDefault();
     if (penKey(k, c, e, target)) return e.preventDefault();
     const film = f;
     let act: (() => unknown) | undefined;
@@ -233,7 +239,7 @@
 <div class="cutter">
   <header bind:this={head}>
     <Logo />
-    <button type="button" class="btn small home" onclick={library}><Icon name="grid" size={14} />{t('library')}</button>
+    <button type="button" class="btn small home" onclick={library} title={t('backToLibrary')}><Icon name="back" size={16} />{t('goBack')}</button>
     <h1 title={item.name}>{item.name}</h1>
     {#if problem}<span class="error" role="alert">{problem}</span>{/if}
     {#if f}<span class="muted state">{t(f.saved ? 'saved' : 'cutsKept')}</span>{/if}

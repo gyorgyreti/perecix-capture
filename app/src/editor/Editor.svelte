@@ -143,6 +143,9 @@
 <div class="editor" ondragover={over} ondragleave={(e) => !e.relatedTarget && (dragged = null)} ondrop={drop}>
   <header>
     <Logo />
+    {#if host.library}
+      <button type="button" class="btn small" onclick={() => host.library!()} title={t('backToLibrary')}><Icon name="back" size={16} />{t('goBack')}</button>
+    {/if}
     <h1>{ed.item?.name ?? ''}</h1>
     <button type="button" class="icon-btn" disabled={!ed.canUndo} title="{t('undo')} ({key('Z')})" aria-label={t('undo')} onclick={() => ed.undo()}><Icon name="undo" size={18} /></button>
     <button type="button" class="icon-btn" disabled={!ed.canRedo} title="{t('redo')} ({key('Z', true)})" aria-label={t('redo')} onclick={() => ed.redo()}><Icon name="redo" size={18} /></button>

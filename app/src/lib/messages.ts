@@ -76,7 +76,7 @@ const en = {
   rowIn: 'appears', rowOut: 'disappears', rowRest: 'stands', keyName: 'Point {n}', keyRemove: 'Remove the point', keyNew: 'New point, {at}', pointHint: 'Click on the blue line for a new point, then drag the drawing on the picture to where it should be then. Click on a point to set it.',
   videoStart: 'The beginning of the video', videoEnd: 'The end of the video', dragView: 'Drag the frame',
   // Library
-  library: 'Library', views: 'Views', everything: 'Everything', web: 'Web pages', apps: 'Apps', newPicture: 'New picture', openFile: 'Open a file', openClipboard: 'From the clipboard',
+  goBack: 'Back', backToLibrary: 'Back to pictures and videos', library: 'Library', views: 'Views', everything: 'Everything', web: 'Web pages', apps: 'Apps', newPicture: 'New picture', openFile: 'Open a file', openClipboard: 'From the clipboard',
   search: 'Search by name, app or page', anyTime: 'Any time', today: 'Today', yesterday: 'Yesterday', last7: 'Last 7 days', last30: 'Last 30 days', when: 'When',
   noPictures: 'There are no pictures yet.', noPicturesHint: 'Take the first one with {key}, or with the button above.', noMatch: 'Nothing matches.', otherView: 'Show all pictures', rename: 'Rename', showFile: 'Show in the folder', toTrash: 'Move to the trash', askRemove: 'Delete “{name}” for good?', askTrash: 'Move “{name}” to the trash?', name: 'Name',
   // Settings
@@ -168,7 +168,7 @@ const hu: Record<Key, string> = {
   coverAtOnce: 'Áttűnés közben olvasható lenne, ami alatta van.', notHere: 'Itt nem látszik a rajz.',
   rowIn: 'megjelenik', rowOut: 'eltűnik', rowRest: 'áll', keyName: '{n}. pont', keyRemove: 'Pont törlése', keyNew: 'Új pont, {at}', pointHint: 'A kék vonalra kattintva új pontot teszel le, utána húzd a rajzot a képen oda, ahol akkor lennie kell. Egy pontra kattintva beállíthatod.',
   videoStart: 'A videó eleje', videoEnd: 'A videó vége', dragView: 'Húzd a keretet',
-  library: 'Könyvtár', views: 'Nézetek', everything: 'Minden', web: 'Weboldalak', apps: 'Alkalmazások', newPicture: 'Új kép', openFile: 'Fájl megnyitása', openClipboard: 'A vágólapról',
+  goBack: 'Vissza', backToLibrary: 'Vissza a képekhez és videókhoz', library: 'Könyvtár', views: 'Nézetek', everything: 'Minden', web: 'Weboldalak', apps: 'Alkalmazások', newPicture: 'Új kép', openFile: 'Fájl megnyitása', openClipboard: 'A vágólapról',
   search: 'Keresés név, app vagy oldal szerint', anyTime: 'Bármikor', today: 'Ma', yesterday: 'Tegnap', last7: 'Az elmúlt 7 nap', last30: 'Az elmúlt 30 nap', when: 'Mikor',
   noPictures: 'Még nincs egy kép sem.', noPicturesHint: 'Készítsd el az elsőt ezzel: {key}, vagy a fenti gombbal.', noMatch: 'Nincs találat.', otherView: 'Minden kép mutatása', rename: 'Átnevezés', showFile: 'Megmutatás a mappában', toTrash: 'A kukába', askRemove: 'Végleg törlöd ezt: „{name}”?', askTrash: 'A kukába kerüljön ez: „{name}”?', name: 'Név',
   settings: 'Beállítások', shortcuts: 'Gyorsbillentyűk', shortcutsHint: 'Kattints az egyikre, majd nyomd le az új kombinációt. A Backspace kikapcsolja.', pressKeys: 'Nyomd le…', off: 'Kikapcsolva', taken: 'Ezt a kombinációt másik program használja.', needModifier: 'Ctrl, Alt, Shift vagy Cmd is kell hozzá.',

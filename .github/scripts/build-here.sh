@@ -3,7 +3,7 @@
 # Default and --no-hand stay local. --hand stages only the current platform after success.
 set -euo pipefail
 mode=${1:---no-hand}
-case "$mode" in --no-hand|--hand) ;; *) echo 'Use --no-hand or --hand'; exit 2 ;; esac
+case "$mode" in --no-hand|--hand|--tests-only) ;; *) echo 'Use --no-hand, --tests-only or --hand'; exit 2 ;; esac
 repo=$(git rev-parse --show-toplevel)
 cd "$repo"
 [ -z "$(git status --porcelain)" ] || { echo "Commit changes first."; exit 1; }
@@ -43,28 +43,8 @@ if ! cmp -s app/package-lock.json app/node_modules/.made-from; then
   cp app/package-lock.json app/node_modules/.made-from
 fi
 out=$(mktemp -d "$W/run.XXXXXXXX")
-if [ "$os" = windows ]; then
-  (cd app && npx --no-install tauri build --bundles nsis --config '{"bundle":{"useLocalToolsDir":true}}')
-  version=$(node -p "require('./app/package.json').version")
-  cp "target/release/bundle/nsis/Perecix Capture_${version}_x64-setup.exe" "$out/capture-setup.exe"
-  file=capture-setup.exe
-else
-  unset MAC_CERTIFICATE MAC_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY USE_LOCAL_MAC
-  bash .github/scripts/mac-installer.sh --unsigned
-  version=$(node -p "require('./app/package.json').version")
-  hdiutil verify -quiet "target/universal-apple-darwin/release/bundle/dmg/Perecix Capture_${version}_universal.dmg"
-  file=perecix-capture
-  cp target/universal-apple-darwin/release/$file "$out/$file"
-  lipo "$out/$file" -verify_arch arm64 x86_64
-fi
-cd "$out"
-digest=$(node -e 'console.log(require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "$file")
-jq -n --arg key "$key" --arg commit "$rev" --arg platform "$os" --arg sha256 "$digest" --arg file "$file" '$ARGS.named' > ready.json
-node "$W/src/.github/scripts/receive.mjs" "$os" "$key" .
-echo "$os ready in ${SECONDS}s at $(date -u +%FT%TZ): $out"
-cat ready.json
-if [ "$mode" = --hand ]; then
-  export GH_REPO=gyorgyreti/perecix-capture
-  tag=local-capture-$os-$key
-  gh release create "$tag" --draft --title "Build input $os $key" --notes "Temporary build input. Never publish." "$file" ready.json
-fi
+py=python3
+if [ "$os" = windows ]; then py=python; fi
+shell=$BASH
+if [ "$os" = windows ]; then shell=$(cygpath -m /bin/bash.exe); fi
+"$py" -u .github/scripts/local-tests.py "$os" "$rev" "$key" "$out" "$mode" "$shell"

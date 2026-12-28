@@ -675,7 +675,7 @@ def film():
                     (pathlib.Path(SHOTS) / f"video-{i}.mp4").write_bytes(f.read_bytes())
             check("saved as MP4 and as GIF")
 
-            app.js("main", click("Library"))
+            app.js("main", click("Back"))
             app.until("the library", lambda: app.js("main", "[...document.querySelectorAll('article img')].filter((i) => i.naturalWidth > 0).length === 2"))
             app.js("main", click("Videos"))
             app.until("only the video", lambda: app.js("main", "document.querySelectorAll('article').length === 1 && !!document.querySelector('.length')"))
