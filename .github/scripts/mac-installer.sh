@@ -3,7 +3,7 @@
 # to be there.
 #
 # macOS remembers who may see the screen by the app's signature. So every version is signed with the same certificate of
-# our own: MAC_CERTIFICATE (a .p12 in base64) and MAC_CERTIFICATE_PASSWORD. With --unsigned it is only for trying out: the
+# our own: MAC_CERTIFICATE (a .p12 in base64) and MAC_CERTIFICATE_PASSWORD. With --unsigned it is ad hoc for trials only: the
 # permission would have to be given again after every update.
 set -euo pipefail
 fail() { echo "::error title=Mac installer::$1"; exit 1; }
@@ -14,14 +14,22 @@ MACOSX_DEPLOYMENT_TARGET=$(jq -r .bundle.macOS.minimumSystemVersion app/src-taur
 if [ "${1:-}" != --unsigned ]; then
   [ -n "${MAC_CERTIFICATE:-}" ] || fail "MAC_CERTIFICATE is missing"
   known=$(cat .github/mac-certificate.sha1)
+else
+  # A universal app needs a valid bundle signature even for a test. No certificate or keychain.
+  export APPLE_SIGNING_IDENTITY=-
 fi
 
 (cd app && npm run build)
 # "tauri build" makes the two kinds one after the other. Side by side they take little longer than one: the last step of
 # each uses a single processor core.
-cargo build --release -p $name --bins --features tauri/custom-protocol --target aarch64-apple-darwin --target x86_64-apple-darwin
 mkdir -p $both
-lipo -create -output $both/$name target/{aarch64,x86_64}-apple-darwin/release/$name
+if [ -n "${USE_LOCAL_MAC:-}" ]; then
+  lipo -verify_arch arm64 x86_64 "incoming/$name"
+  install -m 755 "incoming/$name" "$both/$name"
+else
+  cargo build --locked --release -p $name --bins --features tauri/custom-protocol --target aarch64-apple-darwin --target x86_64-apple-darwin
+  lipo -create -output $both/$name target/{aarch64,x86_64}-apple-darwin/release/$name
+fi
 for kind in arm64 x86_64; do
   [ "$(otool -arch $kind -l $both/$name | awk '$1 == "minos" || ($1 == "version" && v) {print $2; exit} /LC_VERSION_MIN_MACOSX/ {v=1}')" = "$MACOSX_DEPLOYMENT_TARGET" ] ||
     fail "the $kind part does not start on macOS $MACOSX_DEPLOYMENT_TARGET"

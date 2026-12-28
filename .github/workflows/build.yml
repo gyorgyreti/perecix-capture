@@ -26,12 +26,18 @@ env:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # draft inputs are visible only to collaborators with push access
+      actions: read
     timeout-minutes: 5
     outputs:
+      windows: ${{ steps.inputs.outputs.windows }}
+      mac: ${{ steps.inputs.outputs.mac }}
       key: ${{ steps.plan.outputs.key }}
       build: ${{ steps.plan.outputs.build }}
     steps:
       - uses: actions/checkout@v5
+        with: { persist-credentials: false }
       - id: plan
         run: |
           key=$(.github/scripts/tested.sh key); echo "key=$key" >> "$GITHUB_OUTPUT"
@@ -43,6 +49,19 @@ jobs:
             fi
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
+      - id: inputs
+        if: steps.plan.outputs.build == 'yes' && github.repository == 'gyorgyreti/perecix-capture' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          KEY: ${{ steps.plan.outputs.key }}
+        run: |
+          node .github/scripts/receive.mjs windows "$KEY"
+          node .github/scripts/receive.mjs mac "$KEY"
+      - uses: actions/upload-artifact@v5
+        if: steps.inputs.outputs.windows
+        with: { name: input-windows, path: incoming/windows/capture-setup.exe, retention-days: 1, if-no-files-found: error, overwrite: true }
+      - uses: actions/upload-artifact@v5
+        if: steps.inputs.outputs.mac
+        with: { name: input-mac, path: incoming/mac/perecix-capture, retention-days: 1, if-no-files-found: error, overwrite: true }
 
   extension:
     needs: plan
@@ -58,6 +77,8 @@ jobs:
       - name: Check and tests of the interface
         run: python3 ../.github/scripts/version.py && npm run check && npm test
         working-directory: app
+      - name: Parallel build handoff tests
+        run: node --test .github/scripts/receive.test.mjs
       - name: The extension in Chrome
         working-directory: app
         run: |
@@ -78,12 +99,26 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        if: needs.plan.outputs.windows
+        with: { name: input-windows, path: incoming }
+      - name: Use local NSIS installer
+        if: needs.plan.outputs.windows
+        shell: bash
+        run: |
+          version=$(node -p "require('./app/package.json').version")
+          mkdir -p target/release/bundle/nsis
+          mv incoming/capture-setup.exe "target/release/bundle/nsis/Perecix Capture_${version}_x64-setup.exe"
       - uses: actions/setup-node@v5
+        if: "!needs.plan.outputs.windows"
         with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
       - uses: dtolnay/rust-toolchain@stable
+        if: "!needs.plan.outputs.windows"
       - uses: Swatinem/rust-cache@v2
+        if: "!needs.plan.outputs.windows"
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
       - name: Installer (NSIS)
+        if: "!needs.plan.outputs.windows"
         shell: bash
         run: cd app && npm ci && npx tauri build --bundles nsis
       - uses: actions/upload-artifact@v5
@@ -165,10 +200,17 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
       - uses: dtolnay/rust-toolchain@stable
+        if: "!needs.plan.outputs.mac"
         with: { targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
       - uses: Swatinem/rust-cache@v2
+        if: "!needs.plan.outputs.mac"
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
+      - uses: actions/download-artifact@v5
+        if: needs.plan.outputs.mac
+        with: { name: input-mac, path: incoming }
       - name: Installer (.dmg)
+        env:
+          USE_LOCAL_MAC: ${{ needs.plan.outputs.mac }}
         run: |
           (cd app && npm ci)
           .github/scripts/mac-installer.sh ${{ env.MAC_CERTIFICATE == '' && '--unsigned' || '' }}
@@ -196,3 +238,26 @@ jobs:
       - run: date > passed
       - uses: actions/upload-artifact@v5
         with: { name: "tested-${{ needs.plan.outputs.key }}", path: passed, overwrite: true }
+
+  cleanup:
+    needs: [plan, tested]
+    if: needs.plan.outputs.windows || needs.plan.outputs.mac
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      KEY: ${{ needs.plan.outputs.key }}
+      WINDOWS: ${{ needs.plan.outputs.windows }}
+      MAC: ${{ needs.plan.outputs.mac }}
+    steps:
+      - name: Remove only the consumed drafts
+        run: |
+          for os in windows mac; do
+            id=$WINDOWS
+            if [ "$os" = mac ]; then id=$MAC; fi
+            [[ "$id" =~ ^[0-9]+$ ]] || continue
+            url="repos/$GITHUB_REPOSITORY/releases/$id"
+            if gh api "$url" | jq -e --arg tag "local-capture-$os-$KEY" '.draft and .tag_name == $tag' >/dev/null; then
+              gh api -X DELETE "$url"
+            fi
+          done
