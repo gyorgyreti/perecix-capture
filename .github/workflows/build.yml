@@ -31,6 +31,8 @@ jobs:
       actions: read
     timeout-minutes: 5
     outputs:
+      windows_tests: ${{ steps.inputs.outputs.windows_tests }}
+      mac_tests: ${{ steps.inputs.outputs.mac_tests }}
       windows: ${{ steps.inputs.outputs.windows }}
       mac: ${{ steps.inputs.outputs.mac }}
       key: ${{ steps.plan.outputs.key }}
@@ -58,10 +60,10 @@ jobs:
           node .github/scripts/receive.mjs mac "$KEY"
       - uses: actions/upload-artifact@v5
         if: steps.inputs.outputs.windows
-        with: { name: input-windows, path: incoming/windows/capture-setup.exe, retention-days: 1, if-no-files-found: error, overwrite: true }
+        with: { name: input-windows, path: incoming/windows, retention-days: 1, if-no-files-found: error, overwrite: true }
       - uses: actions/upload-artifact@v5
         if: steps.inputs.outputs.mac
-        with: { name: input-mac, path: incoming/mac/perecix-capture, retention-days: 1, if-no-files-found: error, overwrite: true }
+        with: { name: input-mac, path: incoming/mac, retention-days: 1, if-no-files-found: error, overwrite: true }
 
   extension:
     needs: plan
@@ -133,6 +135,9 @@ jobs:
     if: needs.plan.outputs.build == 'yes'
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      LOCAL_TESTS: ${{ needs.plan.outputs.windows_tests }}
+      BUNDLE: input-windows
     steps: &tests
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -140,16 +145,35 @@ jobs:
       - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
       - uses: dtolnay/rust-toolchain@stable
+        if: env.LOCAL_TESTS != 'yes'
       - uses: Swatinem/rust-cache@v2
+        if: env.LOCAL_TESTS != 'yes'
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
+      - uses: actions/download-artifact@v5
+        if: env.LOCAL_TESTS == 'yes'
+        with: { name: "${{ env.BUNDLE }}", path: local-tests }
+      - name: Use verified test programs
+        if: env.LOCAL_TESTS == 'yes'
+        shell: bash
+        run: |
+          ext=''
+          if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
+          mkdir -p target/debug/examples screenshots
+          cp "local-tests/drive$ext" "target/debug/perecix-capture$ext"
+          cp "local-tests/record$ext" "target/debug/examples/record$ext"
+          chmod +x "target/debug/perecix-capture$ext" "target/debug/examples/record$ext"
       - name: Interface
+        if: env.LOCAL_TESTS != 'yes' || runner.os == 'macOS'
         shell: bash
         run: cd app && npm ci && npm run build
       - name: Tests
+        if: env.LOCAL_TESTS != 'yes'
         run: cargo test --workspace --features perecix-capture/drive,tauri/custom-protocol
       - name: The app that obeys the test
+        if: env.LOCAL_TESTS != 'yes'
         run: cargo build -p perecix-capture --features drive,tauri/custom-protocol
       - name: The app, with sample screens
+        if: env.LOCAL_TESTS != 'yes'
         timeout-minutes: 5
         shell: bash
         run: mkdir -p screenshots && python app/test/drive.py target/debug/perecix-capture screenshots
@@ -167,11 +191,11 @@ jobs:
         timeout-minutes: 5
         shell: bash
         run: |
-          cargo build -p capture-video --example record
+          if [ "$LOCAL_TESTS" != yes ]; then cargo build -p capture-video --example record; fi
           python crates/capture-video/examples/window.py 60 &
           sleep 4
           for how in window "area clicks sound"; do
-            cargo run -q -p capture-video --example record -- "Perecix sample clock" 3 "screenshots/${how%% *}.mp4" $how
+            target/debug/examples/record "Perecix sample clock" 3 "screenshots/${how%% *}.mp4" $how
           done
       - uses: actions/upload-artifact@v5
         if: always()
@@ -183,6 +207,9 @@ jobs:
     if: needs.plan.outputs.build == 'yes'
     runs-on: macos-15-intel
     timeout-minutes: 45
+    env:
+      LOCAL_TESTS: ${{ needs.plan.outputs.mac_tests }}
+      BUNDLE: input-mac
     steps: *tests
 
   # One installer for both kinds of Mac. A pull request from a fork does not get the certificate: it can be looked at, but
