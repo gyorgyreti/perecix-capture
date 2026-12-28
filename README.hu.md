@@ -114,8 +114,10 @@ A **Beállítások → Gyorsbillentyűk** résznél mást is választhatsz, vagy
   akkor lennie kell, és az egyik ponttól a másikig mozog. Így a kitakarás követheti, amit takar, a nyíl pedig fordulhat, nyúlhat
   és hajolhat is. Két egyforma pont között a rajz áll. A pontokat időben is húzhatod. Az ✕ mögöttiek elhalványulnak és nem
   számítanak, de megmaradnak.
-- **Hogyan mozogjon:** kattints egy pontra, és fölötte ott vannak a beállításai. Itt választod ki, hogy a rajz a következő pontig
-  lágyan, egyenletesen vagy ugorva menjen; a vonalnak ez a szakasza közben sárga. Az első pontnál és az ✕-nél azt állítod be, hogy
+- **Mozgás két pont között** – Kattints egy pontra, majd nyisd le a fölötte megjelenő mozgáslistát.
+  A sárga pötty az egér alatti mozgást mutatja. A sárga vonal jelzi a kijelölt szakaszt.
+  Nyolc lehetőségből választhatsz. A kitakarásnál a Rugózik, Pattan és Rezeg kimarad.
+  Az első pontnál és az ✕-nél azt állítod be, hogy
   azonnal vagy áttűnéssel jelenjen meg és tűnjön el, és mennyi idő alatt. A nyíl meg is rajzolódhat. A kitakarás mindig azonnali:
   áttűnés közben olvasható lenne, ami alatta van.
 - **Mentés:** MP4 vagy GIF, eredeti vagy kisebb méretben, az egész vagy csak a kijelölt rész, a választott mappába
