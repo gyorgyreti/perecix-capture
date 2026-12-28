@@ -22,7 +22,9 @@ export interface Key {
 
 /** How it appears: slowly, or (an arrow) as if it was just being drawn; without this it is there at once. */
 export type Coming = 'fade' | 'draw';
-/** For this many pictures, or for half of the time it is seen. */
+/** For this many pictures (half a second), at most for half of the time it is seen. */
+export const LASTS = 15;
+/** Drawings of 1.3 do not say how long. */
 const FADE = 9, DRAW = 16;
 
 /** Two points are at least this far from each other; nearer to one, that one is meant. */
@@ -93,6 +95,12 @@ const speed: Record<Ease, (u: number) => number> = { soft: (u) => u * u * (3 - 2
 /** Is it not the same on every picture? */
 export const changes = (d: Drawn) => !!(d.keys || d.in || d.out);
 
+/** How many pictures long it appears or disappears. */
+export function lasts(d: Drawn, side: 'in' | 'out'): number {
+  const wish = side === 'out' ? (d.outFor ?? FADE) : (d.inFor ?? (d.in === 'draw' ? DRAW : FADE));
+  return Math.min(wish, (d.at[1] - d.at[0]) >> 1);
+}
+
 const last = new WeakMap<Drawn, { t: number; whole: boolean; s: Shape }>();
 
 /**
@@ -105,7 +113,7 @@ export function lookAt(d: Drawn, t: number, whole = false): Shape {
   if (had?.t === t && had.whole === whole) return had.s;
   let s = placeAt(d, t);
   if (!whole) {
-    const [a, b] = d.at, few = (n: number) => Math.min(n, (b - a) >> 1), n = few(d.in === 'draw' ? DRAW : FADE), m = few(FADE), u = (t - a + 1) / (n + 1), v = (b - t) / (m + 1);
+    const [a, b] = d.at, u = (t - a + 1) / (lasts(d, 'in') + 1), v = (b - t) / (lasts(d, 'out') + 1);
     if (d.in && u < 1) s = { ...s, [d.in === 'draw' ? 'part' : 'show']: u };
     if (d.out && v < 1) s = { ...s, show: v };
   }
@@ -113,9 +121,12 @@ export function lookAt(d: Drawn, t: number, whole = false): Shape {
   return s;
 }
 
+/** The points that count: what is behind its end does not. */
+const counting = (d: Drawn) => (d.stay ? d.keys!.filter((k, i) => !i || k.t < d.at[1]) : d.keys!);
+
 function placeAt(d: Drawn, t: number): Shape {
   if (!d.keys) return d.s;
-  const { keys } = d, i = keys.findIndex((k) => k.t > t), full = (k: Key) => placed(d.s, k.s);
+  const keys = counting(d), i = keys.findIndex((k) => k.t > t), full = (k: Key) => placed(d.s, k.s);
   let s: Shape;
   if (i === 0) s = full(keys[0]);
   else if (i < 0) s = full(keys[keys.length - 1]);
@@ -146,8 +157,10 @@ export function keyed(keys: Key[], t: number, s: Shape): Key[] {
 
 /** It is like `s` at this picture. If it was standing still until now, it begins to move from where it appears. */
 export function movedTo(d: Drawn, t: number, s: Shape): Drawn {
-  if (!d.keys && t - d.at[0] < APART) return { ...d, s };
-  return { ...d, s, keys: keyed(d.keys ?? [{ t: d.at[0], s: placeOf(d.s), ease: 'soft' }], t, s) };
+  // On the picture where it disappears there is no room for one more point: it is beside that.
+  const at = Math.min(t, d.at[1] - 2);
+  if (!d.keys && at - d.at[0] < APART) return { ...d, s };
+  return { ...d, s, keys: keyed(d.keys ?? [{ t: d.at[0], s: placeOf(d.s), ease: 'soft' }], at, s) };
 }
 
 export const without = (d: Drawn, i: number): Drawn => tidy({ ...d, keys: d.keys!.filter((_, n) => n !== i) });
@@ -166,9 +179,10 @@ export function tidy(d: Drawn): Drawn {
 
 export const eased = (d: Drawn, i: number, ease: Ease): Drawn => ({ ...d, keys: d.keys!.map((k, n) => (n === i ? { ...k, ease } : k)) });
 
-
-/** Does it stand still between this point and the next one? */
-export const stands = (d: Drawn, i: number) => samePlace(placed(d.s, d.keys![i].s), placed(d.s, d.keys![i + 1].s));
+/** Is there a point after this one that it goes to? */
+export const goesOn = (d: Drawn, i: number) => !!d.keys && i + 1 < counting(d).length;
+/** Does it stand still from this point on until the next one, or until it disappears? */
+export const stands = (d: Drawn, i: number) => !goesOn(d, i) || samePlace(placed(d.s, d.keys![i].s), placed(d.s, d.keys![i + 1].s));
 
 /** A copy goes the same way as the one it was made of, from where it was put. */
 export function copied(keys: Key[], from: Shape, to: Shape): Key[] {

@@ -3,7 +3,7 @@
 import { api, type AppItem, type FilmDoc, type Part } from '../lib/api';
 import { FPS } from '../lib/time';
 import { cutAt, ends, kept, length, moved, piece, readCuts, split, take, trimmed, type Cuts } from './cuts';
-import { blank, goneAt, repointed, stops, swapped, type Which } from './draws';
+import { blank, repointed, stops, swapped, type Which } from './draws';
 import { Pen } from './pen.svelte';
 
 /** At the largest zoom this many pictures are seen. */
@@ -156,7 +156,7 @@ export class Film {
   /** The beginning or the end of what is selected is the picture that is seen; a selected drawing appears or disappears there. */
   mark(side: 'start' | 'end') {
     const { t, sel } = this, drawn = !sel && this.pen.drawn;
-    if (drawn) return void this.keep({ ...this.c, draws: swapped(this.c.draws, drawn.s.id, (d) => (side === 'start' ? repointed(d, 'in', t, this.all) : goneAt(d, t, this.all))) });
+    if (drawn) return void this.keep({ ...this.c, draws: swapped(this.c.draws, drawn.s.id, (d) => repointed(d, side === 'start' ? 'in' : 'out', t, this.all)) });
     this.picked = -1;
     if (side === 'start') this.sel = [t, sel && sel[1] > t ? sel[1] : Math.min(this.all, t + FPS)];
     // The picture that is seen is the last one selected.
