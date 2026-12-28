@@ -3,7 +3,7 @@
 # Default and --no-hand stay local. --hand stages only the current platform after success.
 set -euo pipefail
 mode=${1:---no-hand}
-case "$mode" in --no-hand|--hand) ;; *) echo 'Use --no-hand or --hand'; exit 2 ;; esac
+case "$mode" in --no-hand|--hand|--tests-only) ;; *) echo 'Use --no-hand, --tests-only or --hand'; exit 2 ;; esac
 repo=$(git rev-parse --show-toplevel)
 cd "$repo"
 [ -z "$(git status --porcelain)" ] || { echo "Commit changes first."; exit 1; }
@@ -43,6 +43,10 @@ if ! cmp -s app/package-lock.json app/node_modules/.made-from; then
   cp app/package-lock.json app/node_modules/.made-from
 fi
 out=$(mktemp -d "$W/run.XXXXXXXX")
+py=python3
+if [ "$os" = windows ]; then py=python; fi
+"$py" -u .github/scripts/local-tests.py "$os" "$rev" "$key" "$out"
+if [ "$mode" = --tests-only ]; then exit 0; fi
 if [ "$os" = windows ]; then
   (cd app && npx --no-install tauri build --bundles nsis --config '{"bundle":{"useLocalToolsDir":true}}')
   version=$(node -p "require('./app/package.json').version")
@@ -66,5 +70,5 @@ cat ready.json
 if [ "$mode" = --hand ]; then
   export GH_REPO=gyorgyreti/perecix-capture
   tag=local-capture-$os-$key
-  gh release create "$tag" --draft --title "Build input $os $key" --notes "Temporary build input. Never publish." "$file" ready.json
+  gh release create "$tag" --draft --title "Build input $os $key" --notes "Temporary build input. Never publish." "$file" ready.json checks.json drive* record*
 fi
