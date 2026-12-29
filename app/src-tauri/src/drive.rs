@@ -28,7 +28,10 @@ fn one(app: &AppHandle, v: &Value) -> Value {
             .iter()
             .map(|(l, w)| {
                 let (p, s) = (w.outer_position().unwrap_or_default(), w.outer_size().unwrap_or_default());
-                (l.clone(), json!({ "visible": w.is_visible().unwrap_or(false), "focused": w.is_focused().unwrap_or(false), "at": [p.x, p.y, s.width, s.height] }))
+                (l.clone(), json!({
+                    "visible": w.is_visible().unwrap_or(false), "focused": w.is_focused().unwrap_or(false),
+                    "at": [p.x, p.y, s.width, s.height], "scale": w.scale_factor().ok()
+                }))
             })
             .collect::<serde_json::Map<_, _>>()
             .into();
