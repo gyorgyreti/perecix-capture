@@ -1,6 +1,6 @@
-**New in 1.5.1** — Back returns to your pictures and videos from either editor. Delete now removes a selected video drawing even when it has motion points. To keep the drawing, select the point you want to delete first.
+**1.5.2** — Version-only release; no feature changes. Verification of Perecix Deploy.
 
-**Újdonság az 1.5.1-ben** – A Vissza gomb mindkét szerkesztőből a képek és videók listájára visz. A Delete már a többpontos videórajzot is törli. Ha csak egy pontot szeretnél törölni, előbb jelöld ki azt.
+**1.5.2** – Csak verzióemelés, funkcionális változás nélkül. A Perecix Deploy ellenőrzése.
 
 Install: *_x64-setup.exe on Windows, *.dmg on macOS 14 or newer (Apple silicon and Intel), and for Chrome Settings → Chrome extension in the app (perecix-capture-extension-*.zip is for using the extension without the app). An installed copy offers the update by itself, and refreshes the extension it has unpacked. See the README for the first start.
 
