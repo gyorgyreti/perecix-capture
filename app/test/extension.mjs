@@ -34,15 +34,30 @@ const site = `http://127.0.0.1:${server.address().port}`;
 
 // ---- Chrome's own protocol, over a pipe
 
-const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${tmp}/profile`, '--no-first-run', '--no-default-browser-check', '--window-size=1000,800',
-  '--force-device-scale-factor=2', '--hide-scrollbars', '--lang=en', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+const windows = process.platform === 'win32';
+const flags = ['--headless=new', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${tmp}/profile`, '--no-first-run', '--no-default-browser-check', '--window-size=1000,800',
+  '--force-device-scale-factor=2', '--hide-scrollbars', '--lang=en', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), 'about:blank'];
+const chrome = windows
+  ? spawn('python', [fileURLToPath(new URL('./chrome-pipe.py', import.meta.url)), CHROME, ...flags], { stdio: ['pipe', 'pipe', 'inherit'] })
+  : spawn(CHROME, flags, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+const stop = () => windows ? chrome.stdin.end() : chrome.kill();
 let id = 0, rest = '';
 const waiting = new Map(), hears = new Set();
-chrome.stdio[4].on('data', (d) => {
+let closed = false;
+function disconnected(error) {
+  closed = true;
+  for (const [, reject] of waiting.values()) reject(error);
+  waiting.clear();
+}
+chrome.once('error', disconnected);
+chrome.once('exit', code => disconnected(new Error('Chrome transport exited: ' + code)));
+(windows ? chrome.stdin : chrome.stdio[3]).on('error', disconnected);
+(windows ? chrome.stdout : chrome.stdio[4]).on('data', (d) => {
   rest += d;
   for (let i; (i = rest.indexOf('\0')) >= 0; rest = rest.slice(i + 1)) {
     const m = JSON.parse(rest.slice(0, i));
     if (m.id) {
+      if (!waiting.has(m.id)) continue;
       const [ok, no] = waiting.get(m.id);
       waiting.delete(m.id);
       m.error ? no(new Error(m.error.message)) : ok(m.result);
@@ -53,8 +68,9 @@ chrome.stdio[4].on('data', (d) => {
   }
 });
 const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
+  if (closed) return no(new Error('Chrome transport closed before ' + method));
   waiting.set(++id, [ok, no, sessionId, method]);
-  chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0');
+  (windows ? chrome.stdin : chrome.stdio[3]).write(JSON.stringify({ id, method, params, sessionId }) + '\0');
 });
 async function until(what, f, ms = 20_000) {
   for (const end = Date.now() + ms; Date.now() < end; await wait(60)) {
@@ -80,6 +96,9 @@ let passed = 0;
 const ok = (name) => (passed++, console.log(`ok: ${name}`));
 
 async function main() {
+  // Wait for the browser to answer and expose its first page before creating tabs.
+  await send('Browser.getVersion');
+  await until('initial Chrome page', async () => (await targets()).some(t => t.type === 'page'));
   // Without developer mode Chrome turns such an extension off when it is loaded again.
   const page = await open('chrome://extensions');
   await run(page.s, 'chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })');
@@ -281,7 +300,7 @@ async function main() {
   console.log(`${passed} checks passed`);
 }
 
-const late = setTimeout(() => { console.error('too long, after', passed, 'checks; no answer to:', [...waiting.values()].map((w) => w[3]).join() || '-'); chrome.kill(); process.exit(1); }, 90_000);
+const late = setTimeout(() => { console.error('too long, after', passed, 'checks; no answer to:', [...waiting.values()].map((w) => w[3]).join() || '-'); stop(); process.exit(1); }, 90_000);
 try {
   await main();
 } catch (e) {
@@ -289,8 +308,8 @@ try {
   process.exitCode = 1;
 } finally {
   clearTimeout(late);
-  chrome.kill();
+  stop();
   server.close();
-  await wait(500);
+  await wait(windows ? 2500 : 500);
   rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
 }
