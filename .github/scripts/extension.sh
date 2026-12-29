@@ -8,7 +8,10 @@ case "$(uname)" in MINGW*|MSYS*|CYGWIN*) python=python ;; esac
 cd app
 npm ci
 npm run build:extension
-node test/extension.mjs "$PERECIX_TEST_HOME/screens"
+# The Windows worker starts Chrome directly after packaging, with a fresh browser profile.
+if [ "${1:-}" != --prepare ]; then
+  node test/extension.mjs "$PERECIX_TEST_HOME/screens"
+fi
 "$python" - "$out" <<'PY'
 import json, pathlib, shutil, subprocess, sys
 out = pathlib.Path(sys.argv[1])

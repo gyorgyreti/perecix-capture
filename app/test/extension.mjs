@@ -43,11 +43,21 @@ const chrome = windows
 const stop = () => windows ? chrome.stdin.end() : chrome.kill();
 let id = 0, rest = '';
 const waiting = new Map(), hears = new Set();
+let closed = false;
+function disconnected(error) {
+  closed = true;
+  for (const [, reject] of waiting.values()) reject(error);
+  waiting.clear();
+}
+chrome.once('error', disconnected);
+chrome.once('exit', code => disconnected(new Error('Chrome transport exited: ' + code)));
+(windows ? chrome.stdin : chrome.stdio[3]).on('error', disconnected);
 (windows ? chrome.stdout : chrome.stdio[4]).on('data', (d) => {
   rest += d;
   for (let i; (i = rest.indexOf('\0')) >= 0; rest = rest.slice(i + 1)) {
     const m = JSON.parse(rest.slice(0, i));
     if (m.id) {
+      if (!waiting.has(m.id)) continue;
       const [ok, no] = waiting.get(m.id);
       waiting.delete(m.id);
       m.error ? no(new Error(m.error.message)) : ok(m.result);
@@ -58,6 +68,7 @@ const waiting = new Map(), hears = new Set();
   }
 });
 const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
+  if (closed) return no(new Error('Chrome transport closed before ' + method));
   waiting.set(++id, [ok, no, sessionId, method]);
   (windows ? chrome.stdin : chrome.stdio[3]).write(JSON.stringify({ id, method, params, sessionId }) + '\0');
 });
@@ -85,6 +96,9 @@ let passed = 0;
 const ok = (name) => (passed++, console.log(`ok: ${name}`));
 
 async function main() {
+  // Wait for the browser to answer and expose its first page before creating tabs.
+  await send('Browser.getVersion');
+  await until('initial Chrome page', async () => (await targets()).some(t => t.type === 'page'));
   // Without developer mode Chrome turns such an extension off when it is loaded again.
   const page = await open('chrome://extensions');
   await run(page.s, 'chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })');
