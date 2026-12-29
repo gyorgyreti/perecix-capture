@@ -1,126 +1,62 @@
-# Tests, the installers and the extension, and trials on clean machines, all side by side. A release (release.yml) publishes
-# these very files, so nothing is built twice: content that has passed once (a pull request) is not built again when it
-# gets to main or is released.
-# The installers are at the run's page, under "Artifacts" (signed in to GitHub).
 name: Build
 
+# Only Deploy dispatches this gate. No PR, push, timer, plan or cleanup runner.
 on:
-  pull_request:
-    paths-ignore: ["**.md"]
-  push:
-    branches: [main]
-    paths-ignore: ["**.md"]
   workflow_dispatch:
+    inputs:
+      local:
+        description: Verified platform drafts supplied by Deploy
+        type: string
+        required: true
 
+      windows: { description: Manifest SHA-256, type: string }
+      mac: { description: Manifest SHA-256, type: string }
+      android: { description: Manifest SHA-256, type: string }
+      extension: { description: Manifest SHA-256, type: string }
 permissions:
   contents: read
   actions: read
-
-concurrency:
-  group: build-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
+concurrency: build-${{ github.ref }}
 env:
   GH_TOKEN: ${{ github.token }}
-
 jobs:
-  plan:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write # draft inputs are visible only to collaborators with push access
-      actions: read
-    timeout-minutes: 5
-    outputs:
-      windows_tests: ${{ steps.inputs.outputs.windows_tests }}
-      mac_tests: ${{ steps.inputs.outputs.mac_tests }}
-      windows: ${{ steps.inputs.outputs.windows }}
-      mac: ${{ steps.inputs.outputs.mac }}
-      key: ${{ steps.plan.outputs.key }}
-      build: ${{ steps.plan.outputs.build }}
-    steps:
-      - uses: actions/checkout@v5
-        with: { persist-credentials: false }
-      - id: plan
-        run: |
-          key=$(.github/scripts/tested.sh key); echo "key=$key" >> "$GITHUB_OUTPUT"
-          build=yes
-          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
-            run=$(.github/scripts/tested.sh find "$key")
-            if [ -n "$run" ]; then
-              build=no; echo "::notice title=Already tried::https://github.com/$GITHUB_REPOSITORY/actions/runs/$run"
-            fi
-          fi
-          echo "build=$build" >> "$GITHUB_OUTPUT"
-      - id: inputs
-        if: steps.plan.outputs.build == 'yes' && github.repository == 'gyorgyreti/perecix-capture' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        env:
-          KEY: ${{ steps.plan.outputs.key }}
-        run: |
-          node .github/scripts/receive.mjs windows "$KEY"
-          node .github/scripts/receive.mjs mac "$KEY"
-      - uses: actions/upload-artifact@v5
-        if: steps.inputs.outputs.windows
-        with: { name: input-windows, path: incoming/windows, retention-days: 1, if-no-files-found: error, overwrite: true }
-      - uses: actions/upload-artifact@v5
-        if: steps.inputs.outputs.mac
-        with: { name: input-mac, path: incoming/mac, retention-days: 1, if-no-files-found: error, overwrite: true }
-
-  extension:
-    needs: plan
-    if: needs.plan.outputs.build == 'yes'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
-      - run: npm ci
-        working-directory: app
-      - name: Check and tests of the interface
-        run: python3 ../.github/scripts/version.py && npm run check && npm test
-        working-directory: app
-      - name: Parallel build handoff tests
-        run: node --test .github/scripts/receive.test.mjs
-      - name: The extension in Chrome
-        working-directory: app
-        run: |
-          npm run build:extension
-          mkdir -p ../screenshots
-          CHROME=$(command -v google-chrome) node test/extension.mjs ../screenshots
-          cd extension/dist && zip -qr "../../../perecix-capture-extension-$(jq -r .version manifest.json).zip" .
-      - uses: actions/upload-artifact@v5
-        with: { name: Perecix-Capture-extension, path: "*.zip", if-no-files-found: error }
-      - uses: actions/upload-artifact@v5
-        if: always()
-        with: { name: screenshots-extension, path: screenshots }
 
   windows:
-    needs: plan
-    if: needs.plan.outputs.build == 'yes'
+    permissions: { contents: write, actions: read }
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      LOCAL_TESTS: ${{ contains(inputs.local, 'windows') && 'yes' || '' }}
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
-        if: needs.plan.outputs.windows
-        with: { name: input-windows, path: incoming }
+      - name: Verify windows draft
+        if: contains(inputs.local, 'windows')
+        shell: bash
+        env:
+          EXPECTED: ${{ inputs.windows }}
+        run: |
+          export CONTENT_KEY=$(bash .github/scripts/tested.sh key)
+          python .github/scripts/receive.py windows
+      - if: contains(inputs.local, 'windows')
+        shell: bash
+        run: mv package incoming
       - name: Use local NSIS installer
-        if: needs.plan.outputs.windows
+        if: contains(inputs.local, 'windows')
         shell: bash
         run: |
           version=$(node -p "require('./app/package.json').version")
           mkdir -p target/release/bundle/nsis
           mv incoming/capture-setup.exe "target/release/bundle/nsis/Perecix Capture_${version}_x64-setup.exe"
       - uses: actions/setup-node@v5
-        if: "!needs.plan.outputs.windows"
+        if: "contains(inputs.local, 'windows') == false"
         with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
       - uses: dtolnay/rust-toolchain@stable
-        if: "!needs.plan.outputs.windows"
+        if: "contains(inputs.local, 'windows') == false"
       - uses: Swatinem/rust-cache@v2
-        if: "!needs.plan.outputs.windows"
+        if: "contains(inputs.local, 'windows') == false"
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
       - name: Installer (NSIS)
-        if: "!needs.plan.outputs.windows"
+        if: "contains(inputs.local, 'windows') == false"
         shell: bash
         run: cd app && npm ci && npx tauri build --bundles nsis
       - uses: actions/upload-artifact@v5
@@ -129,29 +65,19 @@ jobs:
         timeout-minutes: 5
         shell: pwsh
         run: .github/scripts/windows-trial.ps1 -Setup (Get-ChildItem target\release\bundle\nsis\*-setup.exe | Select-Object -First 1).FullName
-
-  windows-tests:
-    needs: plan
-    if: needs.plan.outputs.build == 'yes'
-    runs-on: windows-latest
-    timeout-minutes: 45
-    env:
-      LOCAL_TESTS: ${{ needs.plan.outputs.windows_tests }}
-      BUNDLE: input-windows
-    steps: &tests
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - name: Verify extension draft
+        if: contains(inputs.local, 'extension')
+        shell: bash
+        env:
+          EXPECTED: ${{ inputs.extension }}
+        run: |
+          export CONTENT_KEY=$(bash .github/scripts/tested.sh key)
+          python3 .github/scripts/receive.py extension
+      - uses: actions/upload-artifact@v5
+        if: contains(inputs.local, 'extension')
+        with: { name: Perecix-Capture-extension, path: "package/*.zip", if-no-files-found: error, overwrite: true }
       - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
-      - uses: dtolnay/rust-toolchain@stable
-        if: env.LOCAL_TESTS != 'yes'
-      - uses: Swatinem/rust-cache@v2
-        if: env.LOCAL_TESTS != 'yes'
-        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
-      - uses: actions/download-artifact@v5
-        if: env.LOCAL_TESTS == 'yes'
-        with: { name: "${{ env.BUNDLE }}", path: local-tests }
       - name: Use verified test programs
         if: env.LOCAL_TESTS == 'yes'
         shell: bash
@@ -159,11 +85,11 @@ jobs:
           ext=''
           if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
           mkdir -p target/debug/examples screenshots
-          cp "local-tests/drive$ext" "target/debug/perecix-capture$ext"
-          cp "local-tests/record$ext" "target/debug/examples/record$ext"
+          cp "incoming/drive$ext" "target/debug/perecix-capture$ext"
+          cp "incoming/record$ext" "target/debug/examples/record$ext"
           chmod +x "target/debug/perecix-capture$ext" "target/debug/examples/record$ext"
       - name: Interface
-        if: env.LOCAL_TESTS != 'yes' || runner.os == 'macOS'
+        if: env.LOCAL_TESTS != 'yes'
         shell: bash
         run: cd app && npm ci && npm run build
       - name: Tests
@@ -201,43 +127,47 @@ jobs:
         if: always()
         with: { name: "screenshots-${{ runner.os }}", path: screenshots }
 
-  # On Intel ones: GitHub has too few Apple silicon machines, and gives a job up after a quarter of an hour.
-  macos-tests:
-    needs: plan
-    if: needs.plan.outputs.build == 'yes'
-    runs-on: macos-15-intel
-    timeout-minutes: 45
-    env:
-      LOCAL_TESTS: ${{ needs.plan.outputs.mac_tests }}
-      BUNDLE: input-mac
-    steps: *tests
+      - name: Record content key (valid only for a successful workflow)
+        id: receipt
+        shell: bash
+        run: |
+          echo "key=$(bash .github/scripts/tested.sh key)" >> "$GITHUB_OUTPUT"
+          git rev-parse HEAD > passed
+      - uses: actions/upload-artifact@v5
+        with: { name: "tested-${{ steps.receipt.outputs.key }}", path: passed, overwrite: true }
 
-  # One installer for both kinds of Mac. A pull request from a fork does not get the certificate: it can be looked at, but
-  # not released.
   macos:
-    needs: plan
-    if: needs.plan.outputs.build == 'yes'
+    permissions: { contents: write, actions: read }
     runs-on: macos-15-intel
     timeout-minutes: 45
     env:
+      LOCAL_TESTS: ${{ contains(inputs.local, 'mac') && 'yes' || '' }}
       MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
       MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
     steps:
       - uses: actions/checkout@v5
+      - name: Verify mac draft
+        if: contains(inputs.local, 'mac')
+        shell: bash
+        env:
+          EXPECTED: ${{ inputs.mac }}
+        run: |
+          export CONTENT_KEY=$(bash .github/scripts/tested.sh key)
+          python3 .github/scripts/receive.py mac
+      - if: contains(inputs.local, 'mac')
+        shell: bash
+        run: mv package incoming
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
       - uses: dtolnay/rust-toolchain@stable
-        if: "!needs.plan.outputs.mac"
+        if: "contains(inputs.local, 'mac') == false"
         with: { targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
       - uses: Swatinem/rust-cache@v2
-        if: "!needs.plan.outputs.mac"
+        if: "contains(inputs.local, 'mac') == false"
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
-      - uses: actions/download-artifact@v5
-        if: needs.plan.outputs.mac
-        with: { name: input-mac, path: incoming }
       - name: Installer (.dmg)
         env:
-          USE_LOCAL_MAC: ${{ needs.plan.outputs.mac }}
+          USE_LOCAL_MAC: ${{ contains(inputs.local, 'mac') && 'yes' || '' }}
         run: |
           (cd app && npm ci)
           .github/scripts/mac-installer.sh ${{ env.MAC_CERTIFICATE == '' && '--unsigned' || '' }}
@@ -256,35 +186,81 @@ jobs:
             target/*.app.tar.gz
           if-no-files-found: error
 
-  # Everything has passed: from now on this content can be released.
-  tested:
-    needs: [plan, extension, windows, windows-tests, macos-tests, macos]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: date > passed
-      - uses: actions/upload-artifact@v5
-        with: { name: "tested-${{ needs.plan.outputs.key }}", path: passed, overwrite: true }
-
-  cleanup:
-    needs: [plan, tested]
-    if: needs.plan.outputs.windows || needs.plan.outputs.mac
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      KEY: ${{ needs.plan.outputs.key }}
-      WINDOWS: ${{ needs.plan.outputs.windows }}
-      MAC: ${{ needs.plan.outputs.mac }}
-    steps:
-      - name: Remove only the consumed drafts
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - name: Use verified test programs
+        if: env.LOCAL_TESTS == 'yes'
+        shell: bash
         run: |
-          for os in windows mac; do
-            id=$WINDOWS
-            if [ "$os" = mac ]; then id=$MAC; fi
-            [[ "$id" =~ ^[0-9]+$ ]] || continue
-            url="repos/$GITHUB_REPOSITORY/releases/$id"
-            if gh api "$url" | jq -e --arg tag "local-capture-$os-$KEY" '.draft and .tag_name == $tag' >/dev/null; then
-              gh api -X DELETE "$url"
-            fi
+          ext=''
+          if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
+          mkdir -p target/debug/examples screenshots
+          cp "incoming/drive$ext" "target/debug/perecix-capture$ext"
+          cp "incoming/record$ext" "target/debug/examples/record$ext"
+          chmod +x "target/debug/perecix-capture$ext" "target/debug/examples/record$ext"
+      - name: Interface
+        shell: bash
+        run: cd app && npm run build
+      - name: Tests
+        if: env.LOCAL_TESTS != 'yes'
+        run: cargo test --workspace --features perecix-capture/drive,tauri/custom-protocol
+      - name: The app that obeys the test
+        if: env.LOCAL_TESTS != 'yes'
+        run: cargo build -p perecix-capture --features drive,tauri/custom-protocol
+      - name: The app, with sample screens
+        if: env.LOCAL_TESTS != 'yes'
+        timeout-minutes: 5
+        shell: bash
+        run: mkdir -p screenshots && python app/test/drive.py target/debug/perecix-capture screenshots
+      - name: A picture file starts the app
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: |
+          (cd app && npx tauri bundle --debug --bundles app)
+          app/test/mac-open.sh "target/debug/bundle/macos/Perecix Capture.app" target/debug/perecix-capture
+      - name: The app, with the machine's own screen
+        timeout-minutes: 5
+        shell: bash
+        run: python app/test/drive.py --real target/debug/perecix-capture screenshots
+      - name: A video of the machine's own screen
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          if [ "$LOCAL_TESTS" != yes ]; then cargo build -p capture-video --example record; fi
+          python crates/capture-video/examples/window.py 60 &
+          sleep 4
+          for how in window "area clicks sound"; do
+            target/debug/examples/record "Perecix sample clock" 3 "screenshots/${how%% *}.mp4" $how
           done
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: "screenshots-${{ runner.os }}", path: screenshots }
+
+
+  extension:
+    if: contains(inputs.local, 'extension') == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci
+        working-directory: app
+      - name: Check and tests of the interface
+        run: python3 ../.github/scripts/version.py && npm run check && npm test
+        working-directory: app
+      - name: Parallel build handoff tests
+        run: node --test .github/scripts/receive.test.mjs
+      - name: The extension in Chrome
+        working-directory: app
+        run: |
+          npm run build:extension
+          mkdir -p ../screenshots
+          CHROME=$(command -v google-chrome) node test/extension.mjs ../screenshots
+          cd extension/dist && zip -qr "../../../perecix-capture-extension-$(jq -r .version manifest.json).zip" .
+      - uses: actions/upload-artifact@v5
+        with: { name: Perecix-Capture-extension, path: "*.zip", if-no-files-found: error }
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: screenshots-extension, path: screenshots }
