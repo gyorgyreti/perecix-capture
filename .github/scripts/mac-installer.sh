@@ -19,7 +19,14 @@ else
   export APPLE_SIGNING_IDENTITY=-
 fi
 
-(cd app && npm run build)
+# The verified universal binary already embeds the web UI and extension.
+if [ -z "${USE_LOCAL_MAC:-}" ]; then
+  if [ "${2:-}" = --web-ready ]; then
+    test -s app/dist/index.html && test -s app/extension/dist/manifest.json || fail "Missing local web build"
+  else
+    (cd app && npm run build)
+  fi
+fi
 # "tauri build" makes the two kinds one after the other. Side by side they take little longer than one: the last step of
 # each uses a single processor core.
 mkdir -p $both

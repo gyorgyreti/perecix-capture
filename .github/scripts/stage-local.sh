@@ -13,13 +13,15 @@ if [ "$5" = upload ]; then
   exit 0
 fi
 if [ "$os" = windows ]; then
-  (cd app && npx --no-install tauri build --bundles nsis --config '{"bundle":{"useLocalToolsDir":true}}')
+  # local-tests.py built these in the same locked checkout before running the driver.
+  test -s app/dist/index.html && test -s app/extension/dist/manifest.json || exit 1
+  (cd app && npx --no-install tauri build --bundles nsis --config '{"build":{"beforeBuildCommand":null},"bundle":{"useLocalToolsDir":true}}')
   version=$(node -p "require('./app/package.json').version")
   cp "target/release/bundle/nsis/Perecix Capture_${version}_x64-setup.exe" "$out/capture-setup.exe"
   file=capture-setup.exe
 else
   unset MAC_CERTIFICATE MAC_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY USE_LOCAL_MAC
-  bash .github/scripts/mac-installer.sh --unsigned
+  bash .github/scripts/mac-installer.sh --unsigned --web-ready
   version=$(node -p "require('./app/package.json').version")
   hdiutil verify -quiet "target/universal-apple-darwin/release/bundle/dmg/Perecix Capture_${version}_universal.dmg"
   file=perecix-capture ext=

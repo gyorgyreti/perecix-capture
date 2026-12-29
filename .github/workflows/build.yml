@@ -240,10 +240,7 @@ jobs:
           cp "incoming/drive$ext" "target/debug/perecix-capture$ext"
           cp "incoming/record$ext" "target/debug/examples/record$ext"
           chmod +x "target/debug/perecix-capture$ext" "target/debug/examples/record$ext"
-      - name: Interface
-        if: contains(inputs.local, 'vm-osx') == false
-        shell: bash
-        run: cd app && npm run build
+      # The installer built the UI on fallback. Local binaries already embed it.
       - name: Tests
         if: env.LOCAL_TESTS != 'yes'
         run: cargo test --workspace --features perecix-capture/drive,tauri/custom-protocol
