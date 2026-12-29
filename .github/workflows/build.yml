@@ -22,6 +22,7 @@ env:
 jobs:
 
   windows:
+    if: contains(inputs.local, 'vm-win') == false
     permissions: { contents: write, actions: read }
     runs-on: windows-latest
     timeout-minutes: 45
@@ -146,11 +147,52 @@ jobs:
       MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
     steps:
       - uses: actions/checkout@v5
+      - name: Verify isolated windows result and promote exact inputs
+        if: contains(inputs.local, 'vm-win')
+        shell: bash
+        env:
+          EXPECTED: ${{ inputs.windows }}
+          REQUIRE_GUEST: 'yes'
+        run: |
+          export CONTENT_KEY=$(bash .github/scripts/tested.sh key)
+          python3 .github/scripts/receive.py windows
+          mv package verified-windows
+          version=$(node -p "require('./app/package.json').version")
+          mv verified-windows/capture-setup.exe "verified-windows/Perecix Capture_${version}_x64-setup.exe"
+      - uses: actions/upload-artifact@v5
+        if: contains(inputs.local, 'vm-win')
+        with: { name: Perecix-Capture-windows, path: "verified-windows/*-setup.exe", if-no-files-found: error }
+      - name: Record isolated trial content key
+        if: contains(inputs.local, 'vm-win')
+        id: guest_receipt
+        shell: bash
+        run: |
+          echo "key=$(bash .github/scripts/tested.sh key)" >> "$GITHUB_OUTPUT"
+          git rev-parse HEAD > passed
+      - uses: actions/upload-artifact@v5
+        if: contains(inputs.local, 'vm-win')
+        with: { name: "tested-${{ steps.guest_receipt.outputs.key }}", path: passed }
+      - name: Verify extension draft
+        if: contains(inputs.local, 'vm-win') && contains(inputs.local, 'extension')
+        shell: bash
+        env:
+          EXPECTED: ${{ inputs.extension }}
+        run: |
+          export CONTENT_KEY=$(bash .github/scripts/tested.sh key)
+          python3 .github/scripts/receive.py extension
+      - uses: actions/upload-artifact@v5
+        if: contains(inputs.local, 'vm-win') && contains(inputs.local, 'extension')
+        with: { name: Perecix-Capture-extension, path: "package/*.zip", if-no-files-found: error, overwrite: true }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - if: contains(inputs.local, 'vm-win') && contains(inputs.local, 'extension')
+        run: mv package verified-extension
       - name: Verify mac draft
         if: contains(inputs.local, 'mac')
         shell: bash
         env:
           EXPECTED: ${{ inputs.mac }}
+          REQUIRE_GUEST: ${{ contains(inputs.local, 'vm-osx') && 'yes' || 'no' }}
         run: |
           export CONTENT_KEY=$(bash .github/scripts/tested.sh key)
           python3 .github/scripts/receive.py mac
@@ -189,7 +231,7 @@ jobs:
       - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
       - name: Use verified test programs
-        if: env.LOCAL_TESTS == 'yes'
+        if: env.LOCAL_TESTS == 'yes' && contains(inputs.local, 'vm-osx') == false
         shell: bash
         run: |
           ext=''
@@ -199,6 +241,7 @@ jobs:
           cp "incoming/record$ext" "target/debug/examples/record$ext"
           chmod +x "target/debug/perecix-capture$ext" "target/debug/examples/record$ext"
       - name: Interface
+        if: contains(inputs.local, 'vm-osx') == false
         shell: bash
         run: cd app && npm run build
       - name: Tests
@@ -213,16 +256,18 @@ jobs:
         shell: bash
         run: mkdir -p screenshots && python app/test/drive.py target/debug/perecix-capture screenshots
       - name: A picture file starts the app
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && contains(inputs.local, 'vm-osx') == false
         timeout-minutes: 5
         run: |
           (cd app && npx tauri bundle --debug --bundles app)
           app/test/mac-open.sh "target/debug/bundle/macos/Perecix Capture.app" target/debug/perecix-capture
       - name: The app, with the machine's own screen
+        if: contains(inputs.local, 'vm-osx') == false
         timeout-minutes: 5
         shell: bash
         run: python app/test/drive.py --real target/debug/perecix-capture screenshots
       - name: A video of the machine's own screen
+        if: contains(inputs.local, 'vm-osx') == false
         timeout-minutes: 5
         shell: bash
         run: |
@@ -233,7 +278,7 @@ jobs:
             target/debug/examples/record "Perecix sample clock" 3 "screenshots/${how%% *}.mp4" $how
           done
       - uses: actions/upload-artifact@v5
-        if: always()
+        if: always() && contains(inputs.local, 'vm-osx') == false
         with: { name: "screenshots-${{ runner.os }}", path: screenshots }
 
 
