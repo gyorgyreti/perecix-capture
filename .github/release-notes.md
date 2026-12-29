@@ -1,6 +1,6 @@
-**1.5.2** — Version-only release; no feature changes. Verification of Perecix Deploy.
+**1.5.3** — Version-only release; no feature changes. Verification of Perecix Deploy.
 
-**1.5.2** – Csak verzióemelés, funkcionális változás nélkül. A Perecix Deploy ellenőrzése.
+**1.5.3** – Csak verzióemelés, funkcionális változás nélkül. A Perecix Deploy ellenőrzése.
 
 Install: *_x64-setup.exe on Windows, *.dmg on macOS 14 or newer (Apple silicon and Intel), and for Chrome Settings → Chrome extension in the app (perecix-capture-extension-*.zip is for using the extension without the app). An installed copy offers the update by itself, and refreshes the extension it has unpacked. See the README for the first start.
 
