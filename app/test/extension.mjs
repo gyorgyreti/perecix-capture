@@ -34,11 +34,16 @@ const site = `http://127.0.0.1:${server.address().port}`;
 
 // ---- Chrome's own protocol, over a pipe
 
-const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${tmp}/profile`, '--no-first-run', '--no-default-browser-check', '--window-size=1000,800',
-  '--force-device-scale-factor=2', '--hide-scrollbars', '--lang=en', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+const windows = process.platform === 'win32';
+const flags = ['--headless=new', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${tmp}/profile`, '--no-first-run', '--no-default-browser-check', '--window-size=1000,800',
+  '--force-device-scale-factor=2', '--hide-scrollbars', '--lang=en', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), 'about:blank'];
+const chrome = windows
+  ? spawn('python', [fileURLToPath(new URL('./chrome-pipe.py', import.meta.url)), CHROME, ...flags], { stdio: ['pipe', 'pipe', 'inherit'] })
+  : spawn(CHROME, flags, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+const stop = () => windows ? chrome.stdin.end() : chrome.kill();
 let id = 0, rest = '';
 const waiting = new Map(), hears = new Set();
-chrome.stdio[4].on('data', (d) => {
+(windows ? chrome.stdout : chrome.stdio[4]).on('data', (d) => {
   rest += d;
   for (let i; (i = rest.indexOf('\0')) >= 0; rest = rest.slice(i + 1)) {
     const m = JSON.parse(rest.slice(0, i));
@@ -54,7 +59,7 @@ chrome.stdio[4].on('data', (d) => {
 });
 const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
   waiting.set(++id, [ok, no, sessionId, method]);
-  chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0');
+  (windows ? chrome.stdin : chrome.stdio[3]).write(JSON.stringify({ id, method, params, sessionId }) + '\0');
 });
 async function until(what, f, ms = 20_000) {
   for (const end = Date.now() + ms; Date.now() < end; await wait(60)) {
@@ -281,7 +286,7 @@ async function main() {
   console.log(`${passed} checks passed`);
 }
 
-const late = setTimeout(() => { console.error('too long, after', passed, 'checks; no answer to:', [...waiting.values()].map((w) => w[3]).join() || '-'); chrome.kill(); process.exit(1); }, 90_000);
+const late = setTimeout(() => { console.error('too long, after', passed, 'checks; no answer to:', [...waiting.values()].map((w) => w[3]).join() || '-'); stop(); process.exit(1); }, 90_000);
 try {
   await main();
 } catch (e) {
@@ -289,8 +294,8 @@ try {
   process.exitCode = 1;
 } finally {
   clearTimeout(late);
-  chrome.kill();
+  stop();
   server.close();
-  await wait(500);
+  await wait(windows ? 2500 : 500);
   rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
 }
