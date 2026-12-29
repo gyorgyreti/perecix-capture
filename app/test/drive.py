@@ -141,21 +141,30 @@ def main():
 
             # In the app's own units: points on a Mac, pixels on Windows.
             app.ask(pointer=[0, 0, False])
-            k = app.js("tab", "devicePixelRatio")
-            unit = k if MAC else 1
             def where(name="tab"):
                 """The tab itself: its window is larger."""
-                x, y, w, h = [n / unit for n in app.ask(windows=True)[name]["at"]]
+                # The webview can still have its initial scale before the window is on its screen.
+                window = app.ask(windows=True)[name]
+                unit = window["scale"] if MAC else 1
+                x, y, w, h = [n / unit for n in window["at"]]
                 if name != "tab":
                     return [x, y, w, h]
-                k = app.js("tab", "devicePixelRatio") / unit
-                r = [n * k for n in app.js("tab", "(r => [r.x, r.y, r.width, r.height])(document.querySelector('.tab').getBoundingClientRect())")]
-                return [x + r[0], y + r[1], r[2], r[3]]
+                ratio, dx, dy, width, height = app.js("tab", """
+                    (r => [devicePixelRatio, r.x, r.y, r.width, r.height])(document.querySelector('.tab').getBoundingClientRect())
+                """)
+                k = ratio / unit
+                return [x + dx * k, y + dy * k, width * k, height * k]
             # Of the tab's window. It is always the same: a window that gets another size is not seen for a moment.
             size = lambda: sorted(app.ask(windows=True)["tab"]["at"][2:])
             app.until("the tab", lambda: app.visible("tab") and app.js("tab", "!!document.querySelector('.tab.right')"))
             wish = json.loads((folder / "data" / "tabs" / "capture.json").read_text())
-            app.until("it is all there: it slides in", lambda: abs(where()[0] + where()[2] - wish["area"][0] - wish["area"][2]) < 0.1)
+            def at_right_edge():
+                x, _, width, _ = where()
+                return abs(x + width - wish["area"][0] - wish["area"][2]) < 0.1
+            try:
+                app.until("it is all there: it slides in", at_right_edge)
+            except AssertionError as error:
+                raise AssertionError(f"{error}; tab: {where()}; work area: {wish['area']}") from error
             always = size()
             x, y, w, h = where()
             assert abs(w - wish["short"]) < 2 and abs(h - wish["long"]) < 2 and abs(x + w - wish["area"][0] - wish["area"][2]) < 2, (where(), wish)
