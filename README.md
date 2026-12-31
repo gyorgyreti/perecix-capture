@@ -174,9 +174,10 @@ node app/test/extension.mjs                                  # the extension, in
 ### Releasing
 
 1. In the pull request, raise the version: `python3 .github/scripts/version.py 1.2.3`.
-2. The **Build** workflow makes and tries the installers and the extension. Once it is green, merge.
-3. Push the tag `v<version>` on `main`. The **Release** workflow publishes the very files that Build has tried, and signs
-   the update packages.
+2. Try the change on your own computer, then merge it to `main`. Pull requests, pushes and tags start no workflow.
+3. [Perecix Deploy](https://github.com/gyorgyreti/perecix-deploy) makes the release from `main`. It has the installers made and tried on our own computers,
+   and GitHub tries them on clean machines and signs them. Then it publishes the very files that were tried, all systems
+   together. If a trial fails, nothing is published.
 
 **Which number goes up** (X.Y.Z): X if something people are used to stops working or their pictures can no longer be opened by
 the version before; Y for a new feature; Z for fixes and for changes of texts.

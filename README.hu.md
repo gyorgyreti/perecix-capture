@@ -173,9 +173,11 @@ node app/test/extension.mjs                                  # a bővítmény, �
 ### Kiadás
 
 1. A pull requestben emeld a verziót: `python3 .github/scripts/version.py 1.2.3`.
-2. A **Build** workflow elkészíti és kipróbálja a telepítőket és a bővítményt. Ha zöld, mehet a `main`-be.
-3. Told fel a `v<verzió>` címkét a `main`-en. A **Release** workflow pontosan azokat a fájlokat adja ki, amelyeket a Build
-   kipróbált, és aláírja a frissítési csomagokat.
+2. Próbáld ki a változást a saját gépeden, majd olvaszd be a `main` ágba. A pull request, a feltöltés és a címke nem indít el
+   semmit.
+3. A kiadást a [Perecix Deploy](https://github.com/gyorgyreti/perecix-deploy) készíti a `main` ágból. A saját gépeinken elkészítteti és
+   kipróbáltatja a telepítőket, a GitHub pedig tiszta gépeken is kipróbálja és aláírja őket. Utána pontosan a kipróbált
+   fájlokat adja ki, minden rendszerre egyszerre. Ha egy próba hibázik, semmi nem jelenik meg.
 
 **Melyik szám nő** (X.Y.Z): X, ha valami megszokott nem működik tovább, vagy a képeket az előző változat már nem tudja
 megnyitni; Y új funkciónál; Z javításnál és szövegváltozásnál.
