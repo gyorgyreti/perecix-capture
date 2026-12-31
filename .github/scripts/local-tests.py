@@ -58,7 +58,7 @@ def execute(name, args, cwd=root):
         env['CARGO_PROFILE_TEST_DEBUG']='0'
     with (out / (name+'.log')).open('wb') as log:
         proc = sp.Popen(args, cwd=cwd, env=env, stdout=sp.PIPE, stderr=sp.STDOUT)
-        count = passed = 0
+        count = passed = checks = shown = 0
         last = 0
         for line in proc.stdout:
             log.write(line)
@@ -71,11 +71,19 @@ def execute(name, args, cwd=root):
             if match:
                 passed += int(match[1])
                 item['passed'] = passed
+            if re.match(r'(?:test .* \.\.\. ok$|ok: |✔ )', text):
+                checks += 1
             if time.time()-last > 3:
                 save()
+                if checks != shown:
+                    # Perecix Deploy shows the percentage from these lines.
+                    print('PROGRESS', name, checks, flush=True)
+                    shown = checks
                 last = time.time()
         item.update(end=time.time(), code=proc.wait())
     save()
+    if not item['code']:
+        print('PROGRESS', name, checks+1, flush=True)
     print('END',name,round(item['end']-item['start'],2),item['code'],flush=True)
     if item['code']:
         print((out/(name+'.log')).read_text(encoding='utf8', errors='replace')[-1600:])

@@ -93,7 +93,7 @@ async function open(url) {
 }
 
 let passed = 0;
-const ok = (name) => (passed++, console.log(`ok: ${name}`));
+const ok = (name) => (passed++, console.log(`ok: ${name}\nPROGRESS extension ${passed}`));  // Perecix Deploy counts these
 
 async function main() {
   // Wait for the browser to answer and expose its first page before creating tabs.
