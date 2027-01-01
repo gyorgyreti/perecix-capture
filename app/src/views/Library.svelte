@@ -149,8 +149,8 @@
     <Settings found={(v) => { update = v; later = false; }} />
   {:else}
     <Toolbar>
-      <button type="button" class="btn primary" onclick={() => api.capture('bar', 0, true)}><Icon name="camera" />{t('newPicture')}</button>
-      <button type="button" class="btn" onclick={() => api.capture('video', 0, true)}><Icon name="video" />{t('newVideo')}</button>
+      <button type="button" class="btn primary" onclick={() => api.capture('bar', 0, true)}><Icon name="camera" />{t('screenshot')}</button>
+      <button type="button" class="btn" onclick={() => api.capture('video', 0, true)}><Icon name="video" />{t('recordVideo')}</button>
       <button type="button" class="btn" onclick={() => files?.click()}><Icon name="folder" />{t('openFile')}</button>
       <button type="button" class="btn" onclick={() => api.capture('clipboard')}><Icon name="clipboard" />{t('openClipboard')}</button>
       {#snippet end()}

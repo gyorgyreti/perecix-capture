@@ -1,7 +1,7 @@
 //! For tests only (feature `drive`): commands on the standard input, one JSON in each line, answers on the output.
 //! `{"window": "main", "js": "..."}`, `{"windows": true}`, `{"window": "main", "shot": "/path.tiff"}`, `{"start": "area"}`,
 //! `{"pointer": [x, y, button is down]}` for the tab at the edge.
-//! `{"move": "rec-bar", "to": [x, y]}`.
+//! `{"move": "rec-bar", "to": [x, y]}`, `{"do": "restore" | "minimize" | "close"}` with the main window.
 //! For videos: `{"microphone": false}` as if there were none, `{"press": [x, y]}` (and `[]`) the mouse on the sample screen.
 //! The rest of it goes with the buttons of the windows `rec-bar`, `preview` and `main`.
 
@@ -29,7 +29,7 @@ fn one(app: &AppHandle, v: &Value) -> Value {
             .map(|(l, w)| {
                 let (p, s) = (w.outer_position().unwrap_or_default(), w.outer_size().unwrap_or_default());
                 (l.clone(), json!({
-                    "visible": w.is_visible().unwrap_or(false), "focused": w.is_focused().unwrap_or(false),
+                    "visible": w.is_visible().unwrap_or(false), "focused": w.is_focused().unwrap_or(false), "maximized": w.is_maximized().unwrap_or(false),
                     "at": [p.x, p.y, s.width, s.height], "scale": w.scale_factor().ok()
                 }))
             })
@@ -53,6 +53,14 @@ fn one(app: &AppHandle, v: &Value) -> Value {
         // In points on a Mac, in pixels on Windows, as everything here.
         let to: tauri::Position = if cfg!(target_os = "macos") { tauri::LogicalPosition::new(x, y).into() } else { tauri::PhysicalPosition::new(x, y).into() };
         return json!(w.set_position(to).is_ok());
+    }
+    if let (Some(what), Some(w)) = (v["do"].as_str(), app.get_webview_window("main")) {
+        return json!(match what {
+            "restore" => w.unmaximize(),
+            "minimize" => w.minimize(),
+            _ => w.close(),
+        }
+        .is_ok());
     }
     if let Some(kind) = v["start"].as_str() {
         crate::capture::run(app, kind, v["delay"].as_u64().unwrap_or(0) as u32);

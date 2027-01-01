@@ -64,27 +64,29 @@ The app sits in the tray (on a Mac in the menu bar).
 
 | | |
 |---|---|
-| Print Screen | an area; Ctrl+Shift+1 does the same (on a Mac only that) |
-| Ctrl+Shift+2 | a window |
-| Ctrl+Shift+3 | the screen |
+| Print Screen | a screenshot: a window, the whole screen or an area; Ctrl+Shift+1 does the same (on a Mac only that) |
 | Ctrl+Shift+4 | the area of last time again |
-| Ctrl+Shift+5 | all of these in one bar |
+| Ctrl+Shift+5 | the same with a bar: a delay, a video, the previous area |
 | Ctrl+Shift+6 | the picture on the clipboard, in the editor |
 | Ctrl+Shift+7 | a video; while it is being recorded, the end of it |
 
-Others can be chosen, or turned off, in **Settings → Shortcuts**.
+Others can be chosen, or turned off, in **Settings → Shortcuts**. There a key can also be given to only a window, and to the full
+screen at once; before 1.7 these were Ctrl+Shift+2 and 3, and who had them keeps them.
 
 **If Print Screen opens something else** on Windows, another program holds it, and the app's window says so. Give Snagit, OneDrive or
 Dropbox another key, or turn Windows' own switch off in **Settings → Accessibility → Keyboard**. The app takes the key over by itself.
 
+- **One selection for everything:** click a window to take it, click the desktop for the whole screen, or drag around an area.
+  What would be taken is bright. **F** takes the full screen when windows cover the desktop; with several screens the next click tells
+  which one. A video is started the same way.
 - **While selecting** the screen is frozen. The picture is made when you release the mouse button; Esc cancels. If **Finish
   as soon as an area is selected** is turned off in the settings, the selection can still be adjusted: the arrow keys move it by
   a pixel, with Shift by ten, with Alt they change its size, and Enter takes it.
-- **The tab** at the edge of the screen offers the same when the mouse is over it, and opens the main window. Drag it to any
+- **The tab** at the edge of the screen offers a screenshot and a video recording when the mouse is over it, and opens the main window. Drag it to any
   edge of any screen; it lands exactly where you see it while dragging, and the tabs of the other Perecix apps make room for it (one it has only pushed aside springs back). It can be hidden in the settings.
-- **The notes of Perecix Notes** are left out of the pictures. This can be turned off, and with **a window** one note can
-  still be taken.
-- **After it** the editor opens. In the settings a small preview in the corner can be chosen instead (copy, save, edit, or drag
+- **The notes of Perecix Notes** are left out of the pictures. This can be turned off, and with the
+  key of **Only a window** one note can still be taken.
+- **After it** the editor opens, as large as the screen where it was last. If it is open already, its size and place stay. In the settings a small preview in the corner can be chosen instead (copy, save, edit, or drag
   it into another program), or that the picture only goes on the clipboard.
 - **In the editor** everything can be changed later too, also after saving. Drag an earlier picture from the strip at the
   bottom onto the picture: it stays where you drop it, or goes beside the picture on one of the four labels. If it hangs over
@@ -102,7 +104,7 @@ Dropbox another key, or turn Windows' own switch off in **Settings → Accessibi
 
 ### Video
 
-- **Recording:** choose an area, a window or a screen, then in the bar what should be heard and seen: the microphone, the
+- **Recording:** click a window or the desktop, or drag around an area, then in the bar what should be heard and seen: the microphone, the
   sound of the computer, a ring around the clicks, and a countdown. While it is being recorded, the bar shows the time and how loud the microphone is;
   you can pause, finish or throw it away. The bar, the frame and the notes of Perecix Notes are not in the video.
 - **If the recorded window is closed** or the disk is nearly full, the recording ends, and what was recorded is kept.

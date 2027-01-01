@@ -1,5 +1,5 @@
 // The app's own windows in a browser, with a made up Rust side: `npm run dev`, then
-// /demo/app.html?window=main&view=settings&lang=hu&theme=dark, or window=overlay-0&kind=area&bar=1, preview, countdown, rec-bar
+// /demo/app.html?window=main&view=settings&lang=hu&theme=dark, or window=overlay-0&kind=any&bar=1, preview, countdown, rec-bar
 // (&stage=live). The cutter: window=main&view=editor&id=film&film=12 (a video of 12 seconds; it is recorded first, so it takes that long).
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
@@ -85,7 +85,7 @@ mockIPC(async (cmd, a) => {
     case 'countdown_left': return 5000;
     case 'save_file': return 'Orders.png';
     case 'capture_begin':
-      return { index: 0, kind: get('kind', 'area'), bar: !!get('bar'), w: screen.width, h: screen.height, zoom: p, windows, last: { x: 100, y: 100, w: 300, h: 200 }, again: true, quick: !!get('quick'), delay: 5, active: true, video: !!get('video') };
+      return { index: 0, kind: get('kind', 'any'), bar: !!get('bar'), w: screen.width, h: screen.height, zoom: p, screens: Number(get('screens', '1')), windows, last: { x: 100, y: 100, w: 300, h: 200 }, again: true, quick: !!get('quick'), delay: 5, active: true, pointer: get('at') ? get('at').split(',').map((n) => Number(n) * p) : null, video: !!get('video') };
     case 'capture_frame': return g.getImageData(0, 0, screen.width, screen.height).data.buffer;
     default: return null;
   }

@@ -18,9 +18,9 @@ use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, HKEY
 use windows_sys::Win32::System::Threading::{GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-    SetWindowPos, GWL_STYLE, MONITORINFOF_PRIMARY, PW_RENDERFULLCONTENT, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, WS_CAPTION,
+    EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    SetWindowPos, GWL_EXSTYLE, GWL_STYLE, MONITORINFOF_PRIMARY, PW_RENDERFULLCONTENT, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, WDA_EXCLUDEFROMCAPTURE, WS_CAPTION, WS_EX_TRANSPARENT,
 };
 
 use crate::{Monitor, Picture, Rect, Trouble, Window, NOTES};
@@ -114,6 +114,13 @@ fn described(path: &[u16]) -> Option<String> {
     }
 }
 
+/// Not what the user sees as a window: the mouse goes through it (something drawn over the whole screen), or it is not in
+/// the pictures (the tabs of the Perecix apps at the edge of the screen).
+fn passed(h: HWND) -> bool {
+    let mut affinity = 0;
+    unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT != 0 || GetWindowDisplayAffinity(h, &mut affinity) != 0 && affinity == WDA_EXCLUDEFROMCAPTURE }
+}
+
 /// Every top window, from the front.
 fn all() -> Vec<HWND> {
     unsafe extern "system" fn each(h: HWND, out: LPARAM) -> i32 {
@@ -125,11 +132,11 @@ fn all() -> Vec<HWND> {
     all
 }
 
-pub fn windows() -> Vec<Window> {
+pub fn windows(main: Option<u64>) -> Vec<Window> {
     let own = unsafe { GetCurrentProcessId() };
     all()
         .into_iter()
-        .filter(|&h| unsafe { IsWindowVisible(h) != 0 && IsIconic(h) == 0 } && process(h) != own)
+        .filter(|&h| unsafe { IsWindowVisible(h) != 0 && IsIconic(h) == 0 } && (process(h) != own || Some(h as usize as u64) == main) && !passed(h))
         .filter(|&h| {
             // A window of another virtual desktop, or of a sleeping store app, is there but not shown.
             let mut cloaked = 0u32;

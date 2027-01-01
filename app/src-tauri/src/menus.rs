@@ -1,7 +1,7 @@
 //! The tray icon with its menu.
 
 use tauri::image::Image;
-use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, SubmenuBuilder};
+use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Wry};
 
@@ -32,16 +32,12 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         "" => tr(k),
         c => format!("{}   {}", tr(k), label(c)),
     };
-    let mut later = SubmenuBuilder::new(app, tr("delay"));
-    for k in ["area", "window", "screen"] {
-        later = later.text(format!("later:{k}"), format!("{} ({})", tr(k), tr("seconds").replace("{n}", &s.delay.to_string()).to_lowercase()));
-    }
     let mut m = MenuBuilder::new(app);
-    for k in ["area", "window", "screen", "again", "bar"] {
+    for k in ["area", "again", "bar"] {
         m = m.text(k, with_key(k));
     }
     let on = crate::video::on(app);
-    m.item(&later.build()?)
+    m.text("later:area", tr("later").replace("{n}", &s.delay.to_string()))
         .separator()
         .text("video", if on { tr("video_stop") } else { with_key("video") })
         .separator()

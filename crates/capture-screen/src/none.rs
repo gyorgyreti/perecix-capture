@@ -5,7 +5,7 @@ use crate::{Monitor, Picture, Trouble, Window};
 pub fn monitors() -> Vec<Monitor> {
     Vec::new()
 }
-pub fn windows() -> Vec<Window> {
+pub fn windows(_main: Option<u64>) -> Vec<Window> {
     Vec::new()
 }
 pub fn monitor(_: &Monitor, _: &[u32]) -> Result<Picture, Trouble> {

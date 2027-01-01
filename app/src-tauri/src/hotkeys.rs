@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn combinations() {
-        for (_, c) in ACTIONS {
+        for (_, c) in ACTIONS.into_iter().filter(|a| !a.1.is_empty()) {
             assert!(parse(c).is_some(), "{c}");
         }
         for ok in ["cmd+shift+a", "win+f5", "f9", "printscreen", "alt+printscreen", "ctrl+arrowup", "ctrl+,", "ctrl+alt+shift+0", "shift+f1"] {

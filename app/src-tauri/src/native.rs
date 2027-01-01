@@ -44,6 +44,10 @@ mod imp {
         });
         rx.recv_timeout(std::time::Duration::from_millis(500)).ok().and_then(|n| u32::try_from(n).ok())
     }
+    /// As `capture_screen` lists it.
+    pub fn id(w: &WebviewWindow) -> Option<u64> {
+        number(w).map(u64::from)
+    }
 
     pub fn front() -> Option<Front> {
         let pid = NSWorkspace::sharedWorkspace().frontmostApplication()?.processIdentifier();
@@ -97,6 +101,9 @@ mod imp {
     }
     pub fn number(_w: &WebviewWindow) -> Option<u32> {
         None
+    }
+    pub fn id(w: &WebviewWindow) -> Option<u64> {
+        w.hwnd().ok().map(|h| h.0 as usize as u64)
     }
     pub fn front() -> Option<Front> {
         Some(unsafe { GetForegroundWindow() } as isize).filter(|h| *h != 0)
@@ -165,6 +172,9 @@ mod imp {
         let _ = w.show();
     }
     pub fn number(_w: &WebviewWindow) -> Option<u32> {
+        None
+    }
+    pub fn id(_w: &WebviewWindow) -> Option<u64> {
         None
     }
     pub fn front() -> Option<Front> {

@@ -5,6 +5,6 @@ fn main() {
     for m in capture_screen::monitors() {
         println!("{m:?}");
     }
-    let windows = capture_screen::windows();
+    let windows = capture_screen::windows(None);
     println!("{} windows, titles known: {}", windows.len(), windows.iter().any(|w| !w.title.is_empty()));
 }

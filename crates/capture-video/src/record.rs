@@ -175,7 +175,7 @@ impl Clicks {
         if let Some((x, y)) = sample::pressed().unwrap_or_else(system::pressed) {
             if let (None, Some(id)) = (self.since.filter(|s| s.elapsed().as_secs_f64() < 0.1), self.window) {
                 // The window may have been moved.
-                if let Some(w) = capture_screen::windows().into_iter().find(|w| w.id == id) {
+                if let Some(w) = capture_screen::windows(Some(id)).into_iter().find(|w| w.id == id) {
                     self.place = w.rect;
                 }
             }

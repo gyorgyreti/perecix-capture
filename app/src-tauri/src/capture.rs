@@ -65,9 +65,9 @@ pub fn left(app: &AppHandle) -> u64 {
 #[derive(Clone, Debug, Serialize)]
 pub struct Begin {
     pub index: usize,
-    /// area | window | screen
+    /// any: a window by a click, the whole screen by a click beside them, an area by dragging; or only window | screen
     pub kind: String,
-    /// With the bar of every kind.
+    /// With the bar of the other ways.
     pub bar: bool,
     /// The place of a video is chosen.
     pub video: bool,
@@ -75,6 +75,8 @@ pub struct Begin {
     pub h: u32,
     /// Pixels in a point.
     pub zoom: f64,
+    /// How many screens there are: with more than one the whole screen has to be chosen.
+    pub screens: usize,
     /// Windows from the front, in the pixels of this screen's picture.
     pub windows: Vec<Place>,
     /// The area captured last, if it was on this screen.
@@ -85,6 +87,8 @@ pub struct Begin {
     pub delay: u32,
     /// The pointer is on this screen.
     pub active: bool,
+    /// Where it is, in the pixels of the picture.
+    pub pointer: Option<(f64, f64)>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -196,7 +200,8 @@ fn work(app: &AppHandle, kind: &str, delay: u32, hide_main: bool, turn: u32) -> 
     };
     // The notes are not part of the picture either, except when a window is to be chosen: that may be a note.
     let notes = if leave_notes && kind != "window" { capture_screen::notes() } else { vec![] };
-    let (front, mut listed) = (capture_screen::in_front(), capture_screen::windows());
+    let main = app.get_webview_window("main").and_then(|w| native::id(&w));
+    let (front, mut listed) = (capture_screen::in_front(), capture_screen::windows(main));
     listed.retain(|w| !notes.contains(&w.id));
     // Our own small windows are not part of the picture.
     let own = app.webview_windows().into_iter().filter(|(l, _)| l != "main").filter_map(|(_, w)| native::number(&w));
@@ -235,6 +240,8 @@ fn work(app: &AppHandle, kind: &str, delay: u32, hide_main: bool, turn: u32) -> 
     }
 
     let s = st.settings.lock().clone();
+    // It may have moved since the start, during the delay.
+    let (px, py) = cursor(app);
     let begins: Vec<Begin> = session
         .shots
         .iter()
@@ -243,12 +250,13 @@ fn work(app: &AppHandle, kind: &str, delay: u32, hide_main: bool, turn: u32) -> 
             let m = &shot.monitor;
             Begin {
                 index: i,
-                kind: if ["window", "screen"].contains(&kind) { kind.to_string() } else { "area".into() },
+                kind: if ["window", "screen"].contains(&kind) { kind.to_string() } else { "any".into() },
                 bar: kind == "bar" || kind == "video",
                 video: kind == "video",
                 w: shot.picture.w,
                 h: shot.picture.h,
                 zoom: m.zoom,
+                screens: session.shots.len(),
                 windows: session
                     .windows
                     .iter()
@@ -260,6 +268,7 @@ fn work(app: &AppHandle, kind: &str, delay: u32, hide_main: bool, turn: u32) -> 
                 quick: s.quick,
                 delay: s.delay,
                 active: i == active,
+                pointer: m.rect.has(px, py).then(|| ((px - m.rect.x) * m.scale, (py - m.rect.y) * m.scale)),
             }
         })
         .collect();

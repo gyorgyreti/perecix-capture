@@ -1,5 +1,5 @@
 <script lang="ts">
-  // What opens from the tab: every kind of capture, with its hotkey.
+  // What opens from the tab: a picture or a video, with its hotkey.
   import { listen } from '@tauri-apps/api/event';
   import PanelCard from 'perecix-common/PanelCard.svelte';
   import PanelRow from 'perecix-common/PanelRow.svelte';
@@ -11,9 +11,7 @@
   import type { Key } from '../lib/messages';
   import { t } from '../lib/ui.svelte';
 
-  const kinds: [Action, IconName, Key][] = [
-    ['area', 'area', 'area'], ['window', 'window', 'window'], ['screen', 'screen', 'screen'], ['again', 'again', 'again'], ['video', 'video', 'recordVideo'], ['bar', 'dots', 'allInOne'], ['clipboard', 'clipboard', 'openClipboard'],
-  ];
+  const kinds: [Action, IconName, Key][] = [['area', 'camera', 'screenshot'], ['video', 'video', 'recordVideo']];
   let filming = $state(false);
 
   onMount(() => {

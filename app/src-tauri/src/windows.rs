@@ -6,11 +6,13 @@ use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::native;
-use crate::state::{App, View};
+use crate::state::{self, App, View};
 
 pub const OVERLAY: &str = "overlay-";
 /// The card with the room its shadow needs.
 const PREVIEW: (f64, f64) = (360.0, 384.0);
+/// The main window when it is made smaller, in points.
+const MAIN: (f64, f64) = (1240.0, 800.0);
 const COUNTDOWN: f64 = 170.0;
 /// The bar of a recording, with the room its shadow needs.
 const RECORDING: (f64, f64) = (900.0, 88.0);
@@ -44,6 +46,7 @@ pub fn unit(m: &Monitor) -> f64 {
 
 // ---- The main window
 
+/// Opens as large as the screen it was on last; if it is open already, it stays as it is, and only shows something else.
 pub fn open_main(app: &AppHandle, name: &'static str, id: Option<String>) {
     let app = app.clone();
     // Not on the caller's thread: on Windows a window made in an event handler never gets ready.
@@ -58,16 +61,61 @@ pub fn open_main(app: &AppHandle, name: &'static str, id: Option<String>) {
             return;
         }
         *app.state::<App>().start.lock() = view;
-        let made = builder(&app, "main").inner_size(1240.0, 800.0).min_inner_size(860.0, 560.0).disable_drag_drop_handler().center().visible(false).build();
+        let made = builder(&app, "main").inner_size(MAIN.0, MAIN.1).min_inner_size(860.0, 560.0).disable_drag_drop_handler().center().visible(false).build();
         if let Ok(w) = made {
-            let a = app.clone();
-            w.on_window_event(move |ev| {
-                if let tauri::WindowEvent::Destroyed = ev {
-                    native::restart_policy(&a, false);
-                }
+            to_last_screen(&app, &w);
+            let (a, main) = (app.clone(), w.clone());
+            w.on_window_event(move |ev| match ev {
+                tauri::WindowEvent::Destroyed => native::restart_policy(&a, false),
+                tauri::WindowEvent::Moved(_) => keep_screen(&a, &main),
+                _ => {}
             });
         }
     });
+}
+
+/// A screen of the computer, in the system's units.
+struct Screen {
+    all: Rect,
+    /// Without the Dock or the taskbar.
+    work: Rect,
+    /// Points of the interface.
+    unit: f64,
+}
+
+fn screens(app: &AppHandle) -> Vec<Screen> {
+    let found = app.available_monitors().unwrap_or_default();
+    found
+        .iter()
+        .map(|m| {
+            let (k, unit) = if cfg!(target_os = "macos") { (m.scale_factor(), 1.0) } else { (1.0, m.scale_factor()) };
+            let rect = |p: &PhysicalPosition<i32>, s: &PhysicalSize<u32>| Rect { x: f64::from(p.x) / k, y: f64::from(p.y) / k, w: f64::from(s.width) / k, h: f64::from(s.height) / k };
+            Screen { all: rect(m.position(), m.size()), work: rect(&m.work_area().position, &m.work_area().size), unit }
+        })
+        .collect()
+}
+
+/// It is still hidden: it is seen only at its place, in its size.
+fn to_last_screen(app: &AppHandle, w: &WebviewWindow) {
+    let last = app.state::<App>().settings.lock().screen;
+    // That screen may be gone: then it opens on the main one, where it is now.
+    if let Some(s) = last.and_then(|(x, y)| screens(app).into_iter().find(|s| s.all.has(x, y))) {
+        let (width, height) = ((MAIN.0 * s.unit).min(s.work.w), (MAIN.1 * s.unit).min(s.work.h));
+        place(w, &Rect { x: s.work.x + (s.work.w - width) / 2.0, y: s.work.y + (s.work.h - height) / 2.0, w: width, h: height });
+    }
+    let _ = w.maximize();
+}
+
+/// Remembers the screen the window has been moved to, by the middle of that.
+fn keep_screen(app: &AppHandle, w: &WebviewWindow) {
+    let (Ok(p), Ok(s), Ok(true)) = (w.outer_position(), w.outer_size(), w.is_visible()) else { return };
+    let k = if cfg!(target_os = "macos") { w.scale_factor().unwrap_or(1.0) } else { 1.0 };
+    let (x, y) = ((f64::from(p.x) + f64::from(s.width) / 2.0) / k, (f64::from(p.y) + f64::from(s.height) / 2.0) / k);
+    // A minimized one is nowhere.
+    if let Some(now) = screens(app).into_iter().find(|s| s.all.has(x, y)) {
+        let middle = (now.all.x + now.all.w / 2.0, now.all.y + now.all.h / 2.0);
+        let _ = state::change(app, |s| s.screen = Some(middle));
+    }
 }
 
 /// The main window hides while a picture is taken from its own button.
@@ -171,13 +219,9 @@ pub fn show_countdown_in(app: &AppHandle, m: &Monitor, r: &Rect) {
 
 /// The part of the screen without the Dock or the taskbar.
 fn work_area(app: &AppHandle, m: &Monitor) -> Rect {
-    app.available_monitors()
-        .unwrap_or_default()
-        .iter()
-        .map(|t| {
-            let (a, k) = (t.work_area(), if cfg!(target_os = "macos") { t.scale_factor() } else { 1.0 });
-            Rect { x: f64::from(a.position.x) / k, y: f64::from(a.position.y) / k, w: f64::from(a.size.width) / k, h: f64::from(a.size.height) / k }
-        })
+    screens(app)
+        .into_iter()
+        .map(|s| s.work)
         .find(|a| m.rect.has(a.x + a.w / 2.0, a.y + a.h / 2.0))
         .unwrap_or(m.rect)
 }

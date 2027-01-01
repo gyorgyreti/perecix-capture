@@ -10,16 +10,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const PRINT_SCREEN: &str = "printscreen";
-/// The key of an area until 1.5. It goes on working beside Print Screen, which another program may hold and some keyboards
+/// The key of a picture until 1.5. It goes on working beside Print Screen, which another program may hold and some keyboards
 /// do not have.
 pub const SPARE: &str = "ctrl+shift+1";
 
 /// What can be started with a hotkey, with the default combination. Ctrl+Alt is avoided: on a Hungarian keyboard AltGr is
 /// the same, and it types punctuation; Cmd+Shift+3, 4 and 5 are the Mac's own. A Mac's keyboard has no Print Screen.
+/// Since 1.7 `area` takes a window or the whole screen too. `window` and `screen` still go straight to those: who had a key
+/// for them keeps it, and a new install starts without one.
 pub const ACTIONS: [(&str, &str); 7] = [
     ("area", if cfg!(windows) { PRINT_SCREEN } else { SPARE }),
-    ("window", "ctrl+shift+2"),
-    ("screen", "ctrl+shift+3"),
+    ("window", ""),
+    ("screen", ""),
     ("again", "ctrl+shift+4"),
     ("bar", "ctrl+shift+5"),
     ("clipboard", "ctrl+shift+6"),
@@ -99,6 +101,8 @@ pub struct Settings {
     pub leave_notes: bool,
     /// The tab at the edge of the screen.
     pub tab: Spot,
+    /// The middle of the screen the main window was on last, in the system's units.
+    pub screen: Option<(f64, f64)>,
     /// The number of the next picture.
     pub number: u32,
     pub last: Option<Last>,
@@ -124,6 +128,7 @@ impl Default for Settings {
             pdf_notes: false,
             leave_notes: true,
             tab: Spot::default(),
+            screen: None,
             number: 1,
             last: None,
             video: Recording::default(),
@@ -146,7 +151,7 @@ impl Settings {
         let mut v = serde_json::to_value(self).map_err(|e| e.to_string())?;
         for (k, new) in patch.as_object().into_iter().flatten() {
             // The folder is chosen in the system's own dialog, the others are not the interface's business.
-            if !["folder", "number", "last", "keys", "told"].contains(&k.as_str()) && v.get(k).is_some() {
+            if !["folder", "number", "last", "screen", "keys", "told"].contains(&k.as_str()) && v.get(k).is_some() {
                 v[k] = new.clone();
             }
         }
@@ -159,7 +164,7 @@ impl Settings {
         self.hotkeys.get(action).map_or("", String::as_str)
     }
 
-    /// The combination that also starts an area, if nothing else uses it.
+    /// The combination that also starts a picture, if nothing else uses it.
     pub fn spare(&self) -> Option<&'static str> {
         (self.hotkey("area") == PRINT_SCREEN && !self.hotkeys.values().any(|k| k == SPARE)).then_some(SPARE)
     }
@@ -205,10 +210,10 @@ mod tests {
     #[test]
     fn only_known_and_allowed_settings_change() {
         let s = Settings::default()
-            .patched(&json!({ "theme": "dark", "language": "xx", "folder": "/", "nothing": 1, "delay": 0, "pattern": " ", "film": { "gif": true, "folder": "/" }, "hotkeys": { "area": "", "x": "a" } }))
+            .patched(&json!({ "theme": "dark", "language": "xx", "folder": "/", "nothing": 1, "delay": 0, "pattern": " ", "film": { "gif": true, "folder": "/" }, "hotkeys": { "area": "", "window": "f8", "x": "a" } }))
             .unwrap();
         assert_eq!((s.theme.as_str(), s.language.as_str(), s.folder.as_str(), s.delay), ("dark", "system", "", 1));
-        assert_eq!((s.hotkey("area"), s.hotkey("window"), s.hotkeys.len()), ("", "ctrl+shift+2", ACTIONS.len()));
+        assert_eq!((s.hotkey("area"), s.hotkey("window"), s.hotkeys.len()), ("", "f8", ACTIONS.len()));
         assert_eq!(s.pattern, names::DEFAULT_PATTERN);
         assert_eq!((s.film.gif, s.film.sound, s.film.folder.as_str()), (true, true, ""));
         assert!(Settings::default().patched(&json!({ "delay": "soon" })).is_err());
@@ -229,6 +234,15 @@ mod tests {
         assert_eq!(read(json!({ "area": SPARE }), 1).hotkey("area"), SPARE);
         assert_eq!(read(json!({ "area": PRINT_SCREEN, "window": SPARE }), 1).spare(), None);
         assert_eq!(read(json!({ "area": "f9" }), 1).spare(), None);
+    }
+
+    #[test]
+    fn keys_of_the_separate_kinds_stay() {
+        let read = |keys: Value| serde_json::from_value::<Settings>(json!({ "hotkeys": keys, "keys": 1 })).unwrap().sanitized();
+        let old = read(json!({ "area": PRINT_SCREEN, "window": "ctrl+shift+2", "screen": "f9" }));
+        assert_eq!((old.hotkey("window"), old.hotkey("screen")), ("ctrl+shift+2", "f9"));
+        let new = Settings::default();
+        assert_eq!((new.hotkey("window"), new.hotkey("screen"), new.hotkey("again")), ("", "", "ctrl+shift+4"));
     }
 
     #[test]

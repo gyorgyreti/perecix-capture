@@ -16,7 +16,8 @@
   let { found }: { found: (update: { version: string }) => void } = $props();
 
   const s = $derived(app.info.settings);
-  const keys: [Action, Key][] = [['area', 'area'], ['window', 'window'], ['screen', 'screen'], ['again', 'again'], ['video', 'recordVideo'], ['bar', 'allInOne'], ['clipboard', 'clipboard']];
+  const keys: [Action, Key, Key?][] = [['area', 'screenshot', 'screenshotHint'], ['again', 'again'], ['video', 'recordVideo'], ['bar', 'allInOne', 'allInOneHint'], ['clipboard', 'clipboard']];
+  const only: typeof keys = [['window', 'onlyWindow', 'onlyWindowHint'], ['screen', 'onlyScreen']];
   const tokens: [string, Key][] = [['{date}', 'tokenDate'], ['{time}', 'tokenTime'], ['{app}', 'tokenApp'], ['{title}', 'tokenTitle'], ['{n}', 'tokenNumber']];
   const mac = app.info.platform === 'macos';
 
@@ -80,6 +81,11 @@
 {#snippet tick(name: Key, on: boolean, change: (v: boolean) => void, hint?: Key)}
   <SettingsRow text={t(name)} hint={hint && t(hint)}><input type="checkbox" checked={on} onchange={(e) => change(e.currentTarget.checked)} /></SettingsRow>
 {/snippet}
+{#snippet shortcut(id: Action, name: Key, hint?: Key)}
+  <SettingsRow text={t(name)} hint={[hint && t(hint), id === 'area' && app.info.spare && t('spareHint', { key: keyLabel(app.info.spare) })].filter(Boolean).join(' ')} buttons>
+    <Hotkey label={t(name)} value={s.hotkeys[id]} taken={app.info.taken.includes(id)} change={(c) => put({ hotkeys: { ...s.hotkeys, [id]: c } })} />
+  </SettingsRow>
+{/snippet}
 {#snippet copyable(text: string)}
   <span class="copyable"><code>{text}</code><button type="button" class="btn small" onclick={() => copy(text)}>{t(copied === text ? 'copied' : 'copy')}</button></span>
 {/snippet}
@@ -101,11 +107,10 @@
   {/if}
 
   <SettingsCard title={t('shortcuts')} hint={t('shortcutsHint')}>
-    {#each keys as [id, name] (id)}
-      <SettingsRow text={t(name)} hint={id === 'bar' ? t('allInOneHint') : id === 'area' && app.info.spare ? t('spareHint', { key: keyLabel(app.info.spare) }) : ''} buttons>
-        <Hotkey label={t(name)} value={s.hotkeys[id]} taken={app.info.taken.includes(id)} change={(c) => put({ hotkeys: { ...s.hotkeys, [id]: c } })} />
-      </SettingsRow>
-    {/each}
+    {#each keys as [id, name, hint] (id)}{@render shortcut(id, name, hint)}{/each}
+  </SettingsCard>
+  <SettingsCard title={t('onlyKeys')} hint={t('onlyKeysHint')}>
+    {#each only as [id, name, hint] (id)}{@render shortcut(id, name, hint)}{/each}
   </SettingsCard>
 
   <SettingsCard title={t('afterCapture')}>

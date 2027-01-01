@@ -169,9 +169,9 @@ pub fn monitors() -> Vec<Monitor> {
     sample::get().map_or_else(system::monitors, |s| s.monitors())
 }
 
-/// The windows on the screens, the front one first, without this program's own ones.
-pub fn windows() -> Vec<Window> {
-    sample::get().map_or_else(system::windows, |s| s.windows())
+/// The windows on the screens, the front one first. Of this program's own ones only `main`.
+pub fn windows(main: Option<u64>) -> Vec<Window> {
+    sample::get().map_or_else(|| system::windows(main), |s| s.windows())
 }
 
 /// The picture of a whole screen. `hide`: the windows that must not be on it (the Mac's window numbers).

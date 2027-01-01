@@ -12,6 +12,7 @@ export interface AppItem extends Item {
   film?: { pictures: number; sound: boolean; size: number };
 }
 
+/** `area` is the one for everything: a window, the whole screen or an area. */
 export type Action = 'area' | 'window' | 'screen' | 'again' | 'bar' | 'clipboard' | 'video';
 export type Kind = 'area' | 'window' | 'screen';
 
@@ -41,7 +42,7 @@ export interface Info {
   taken: Action[];
   /** Windows may open its own Snipping Tool with Print Screen. */
   snipping: boolean;
-  /** This starts an area too. */
+  /** This starts a picture too. */
   spare: string | null;
   folder: string;
   settings: AppSettings;
@@ -59,18 +60,23 @@ export interface Box { x: number; y: number; w: number; h: number }
 
 export interface Begin {
   index: number;
-  kind: Kind;
+  /** any: a click takes a window or the screen, dragging takes an area. */
+  kind: 'any' | 'window' | 'screen';
   bar: boolean;
   video: boolean;
   w: number;
   h: number;
   zoom: number;
+  /** How many there are. */
+  screens: number;
   windows: { id: string; name: string; rect: Box }[];
   last: Box | null;
   again: boolean;
   quick: boolean;
   delay: number;
   active: boolean;
+  /** Where the mouse is, in the pixels of the picture. */
+  pointer: [number, number] | null;
 }
 
 export interface Choice {

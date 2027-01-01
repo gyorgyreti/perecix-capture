@@ -10,7 +10,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |w: &str| args[3..].iter().any(|a| a == w);
     println!("the screen may be seen: {}, microphone: {:?}", capture_screen::allowed(), capture_video::microphone());
-    let window = capture_screen::windows().into_iter().find(|w| w.title.contains(&args[0])).expect("no such window");
+    let window = capture_screen::windows(None).into_iter().find(|w| w.title.contains(&args[0])).expect("no such window");
     let screen = capture_screen::monitors().into_iter().find(|m| m.rect.has(window.rect.x + 1.0, window.rect.y + 1.0)).expect("no screen");
     let target = if has("area") { Target::Area(screen, window.rect) } else { Target::Window(screen, window) };
     let options = Options { microphone: has("mic"), sound: has("sound"), clicks: has("clicks"), leave_notes: true, own: None };

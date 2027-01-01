@@ -90,6 +90,8 @@ DRAG = """(() => {
   return true;
 })()"""
 drag = lambda a, b: DRAG % (*a, *a, *b, *b)
+# A hand that clicks moves a little.
+tap = lambda x, y: drag((x, y), (x + 2, y + 1))
 press = lambda key: f"document.body.dispatchEvent(new KeyboardEvent('keydown', {{ key: '{key}', bubbles: true }})); true"
 click = lambda text: f"(() => {{ const b = [...document.querySelectorAll('button')].find((b) => (b.textContent + (b.ariaLabel ?? '')).includes({json.dumps(text)})); b?.click(); return !!b; }})()"
 
@@ -175,7 +177,7 @@ def main():
 
             x, y, w, h = where()
             app.ask(pointer=[x + w / 2, y + h / 2, False])
-            app.until("the panel", lambda: app.visible("tab-panel") and app.js("tab-panel", "document.querySelectorAll('.list button').length === 7"))
+            app.until("the panel", lambda: app.visible("tab-panel") and app.js("tab-panel", "document.querySelectorAll('.list button').length === 2"))
             px, py, pw, ph = app.until("its size", lambda: (lambda r: r if abs(r[3] / wish["short"] * 18 - 20 - app.js("tab-panel", "document.querySelector('section').offsetHeight")) < 2 else None)(where("tab-panel")))
             assert abs(px + pw - x) < 2 and py >= wish["area"][1] - 11 * w / 18, ((px, py, pw, ph), (x, y, w, h))
             app.shot("tab-panel", "tab-panel")
@@ -272,7 +274,12 @@ def main():
             assert app.until("the windows", lambda: app.js("overlay-0", "window.names")) == ["Sheets – Sample table"]
             app.js("overlay-0", "window.names = null, " + press("Escape"))
             app.until("the overlay is gone", lambda: not app.visible("overlay-0"))
-            app.js("tab-panel", click("Window"))
+            assert app.js("tab-panel", "[...document.querySelectorAll('.list button')].map((b) => b.innerText.trim())") == ["Screenshot", "Video recording"]
+            app.js("tab-panel", click("Screenshot"))
+            app.until("the overlay", lambda: app.visible("overlay-0"))
+            app.js("overlay-0", press("Escape"))
+            app.until("the overlay is gone", lambda: not app.visible("overlay-0"))
+            app.ask(start="window")
             app.until("the overlay", lambda: app.visible("overlay-0"))
             app.js("overlay-0", begin)
             assert app.until("the windows", lambda: app.js("overlay-0", "window.names")) == ["Sheets – Sample table", "Perecix Notes – Perecix Notes"]
@@ -315,17 +322,28 @@ def main():
             app.js("main", "document.querySelector('aside .head').click(), 1")
             check("a text can have any font of the computer")
 
-            app.ask(start="window")
+            app.ask(start="area")
             app.until("the overlay", lambda: app.visible("overlay-0"))
-            app.js("overlay-0", drag((300, 200), (300, 200)))
+            app.js("overlay-0", drag((120, 100), (420, 300)))
+            app.until("the selection", lambda: app.js("overlay-0", "!!document.querySelector('.hole.area')"))
+            app.js("overlay-0", tap(700, 500))
+            app.until("it is let go", lambda: app.js("overlay-0", "!!document.querySelector('.hole.screen') && document.body.innerText.includes('Full screen')"))
+            assert len(saved()) == 1
+            app.js("overlay-0", tap(300, 200))
             app.until("the second picture", lambda: len(saved()) == 2)
-            check("a window is captured")
+            check("a click on a window captures it")
 
             app.ask(start="again")
             app.until("the third picture", lambda: len(saved()) == 3)
             app.ask(start="screen")
             app.until("the fourth picture", lambda: len(saved()) == 4)
             check("the previous area and the whole screen, without asking")
+            for i, way in enumerate((tap(700, 500), press("f"))):
+                app.ask(start="area")
+                app.until("the overlay", lambda: app.visible("overlay-0"))
+                app.js("overlay-0", way)
+                app.until("the whole screen", lambda: len(saved()) == 5 + i)
+            check("a click beside the windows captures the whole screen, and so does F")
 
             app.ask(start="area", delay=3)
             app.until("the countdown", lambda: app.visible("countdown"))
@@ -333,16 +351,16 @@ def main():
             app.until("the overlay after it", lambda: app.visible("overlay-0"))
             app.js("overlay-0", press("Escape"))
             app.until("the overlay is gone", lambda: not app.visible("overlay-0"))
-            assert len(saved()) == 4
+            assert len(saved()) == 6
             check("a delayed one, cancelled")
 
             app.js("main", click("All"))
-            n = app.until("the library", lambda: app.js("main", "[...document.querySelectorAll('article img')].filter((i) => i.naturalWidth > 0).length === 4"))
+            n = app.until("the library", lambda: app.js("main", "[...document.querySelectorAll('article img')].filter((i) => i.naturalWidth > 0).length === 6"))
             app.shot("main", "library")
             sizes = app.js("main", "[...document.querySelectorAll('article .muted')].map((m) => m.textContent.split(' · ').slice(1).reverse().join(' '))")
-            want = sorted([f"Sheets {300 * SCALE} × {200 * SCALE}"] * 2 + [f"Sheets {400 * SCALE} × {300 * SCALE}", f"Sheets {W * SCALE} × {H * SCALE}"])
+            want = sorted([f"Sheets {300 * SCALE} × {200 * SCALE}"] * 2 + [f"Sheets {400 * SCALE} × {300 * SCALE}", *[f"Sheets {W * SCALE} × {H * SCALE}"] * 3])
             assert sorted(sizes) == want, sizes
-            check("the library shows all four, with the right sizes")
+            check("the library shows all six, with the right sizes")
 
             # A picture file from somewhere else, started from the system's file manager.
             other = folder / "From a friend.pcapture"
@@ -424,6 +442,167 @@ def main():
         assert app.p.returncode == 0, app.p.returncode
         check("quit")
         print(f"{len(done)} checks passed")
+
+
+def screens():
+    """Two screens with different numbers of pixels in a point: the whole screen is the one that is clicked."""
+    with tempfile.TemporaryDirectory() as d:
+        folder = pathlib.Path(d)
+        pictures, _ = sample(folder)
+        about = folder / "sample" / "screens.json"
+        s = json.loads(about.read_text())
+        left = 70 + s["monitors"][0]["rect"]["w"]
+        s["monitors"].append({"id": 2, "rect": {"x": left, "y": 60, "w": 400, "h": 300}, "scale": 2, "zoom": 2, "main": False})
+        s["windows"].append({"id": 11, "rect": {"x": left + 50, "y": 100, "w": 200, "h": 120}, "app": "Other", "title": "On the second"})
+        about.write_text(json.dumps(s))
+        (folder / "sample" / "screen-2.png").write_bytes(png(800, 600, lambda x, y: (90, 110, 160)))
+        saved = lambda: list((pictures / "Library").rglob("*.pcapture"))
+        both = lambda: app.visible("overlay-0") and app.visible("overlay-1")
+        marked = lambda i: app.js(f"overlay-{i}", "!!document.querySelector('.hole.screen')")
+        asked = lambda: app.js("overlay-1", "document.body.innerText.includes('Click the screen you need')")
+        app = App(folder)
+
+        def picture(what, size, *steps):
+            n = len(saved())
+            for window, code in steps:
+                app.js(window, code)
+            app.until(what, lambda: len(saved()) == n + 1 and not app.visible("overlay-0") and not app.visible("overlay-1"))
+            time.sleep(.3)
+            with zipfile.ZipFile(max(saved(), key=lambda f: f.stat().st_mtime)) as z:
+                base = json.loads(z.read("doc.json"))["base"]
+            assert [base["w"], base["h"]] == size, (what, base)
+            print("ok:", what)
+
+        def choosing(start, then=None):
+            app.ask(start=start)
+            app.until("both overlays", both)
+            if then:
+                app.js("overlay-0", then)
+            # The pointer goes over to the second screen: that is marked, the first is not.
+            app.js("overlay-1", "document.querySelector('.all').dispatchEvent(new PointerEvent('pointermove', { clientX: 380, clientY: 280, bubbles: true })), 1")
+            app.until("the second one is marked", lambda: marked(1) and not marked(0))
+
+        try:
+            app.until("the overlays' pages", lambda: all(app.js(f"overlay-{i}", "!!document.querySelector('.all')") for i in (0, 1)), 60)
+            choosing("area")
+            picture("a click on the desktop of the second screen", [800, 600], ("overlay-1", tap(350, 260)))
+            choosing("area")
+            picture("a click on a window of the second screen", [400, 240], ("overlay-1", tap(100, 80)))
+            for start, then, name in (("area", press("f"), "F"), ("bar", click("Full screen"), "the button"), ("screen", None, "the hotkey of the full screen")):
+                choosing(start, then)
+                app.until("it is asked which one", asked)
+                assert both(), name
+                app.shot("overlay-1", "screens")
+                # Over a window too: now only the screen matters.
+                picture(f"with {name} the screen is chosen", [800, 600], ("overlay-1", tap(100, 80)))
+            choosing("screen")
+            picture("the first one can be chosen too", [W * SCALE, H * SCALE], ("overlay-0", tap(300, 200)))
+
+            choosing("video", click("Full screen"))
+            app.until("it is asked which one", asked)
+            app.js("overlay-1", tap(100, 80))
+            app.until("the bar", lambda: app.visible("rec-bar"))
+            app.js("rec-bar", press("Escape"))
+            app.until("the bar is gone", lambda: "rec-bar" not in app.ask(windows=True))
+            print("ok: the screen of a video is chosen")
+        finally:
+            app.p.stdin.close()
+            try:
+                app.p.wait(10)
+            except subprocess.TimeoutExpired:
+                app.p.kill()
+
+
+def monitors():
+    """The real screens, the main one first: x, y, width, height."""
+    if MAC:
+        return []
+    import ctypes
+    from ctypes import wintypes
+    found = []
+    each = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+    ctypes.windll.user32.EnumDisplayMonitors(None, None, each(lambda m, d, r, l: found.append((r[0].left, r[0].top, r[0].right - r[0].left, r[0].bottom - r[0].top)) or 1), 0)
+    return sorted(found, key=lambda m: m[:2] != (0, 0))
+
+
+def window():
+    """The main window opens as large as the screen it was on last, and stays as it is while it is open."""
+    with tempfile.TemporaryDirectory() as d:
+        folder = pathlib.Path(d)
+        pictures, settings = sample(folder)
+        s = json.loads(settings.read_text())
+        settings.write_text(json.dumps({**s, "after": "editor"}))
+        real = monitors()
+        main = lambda: app.ask(windows=True).get("main", {"visible": False, "maximized": False, "at": [0] * 4})
+
+        def capture():
+            n = len(list((pictures / "Library").rglob("*.pcapture")))
+            app.ask(start="screen")
+            app.until("the picture", lambda: len(list((pictures / "Library").rglob("*.pcapture"))) == n + 1)
+            app.until("the editor", lambda: main()["visible"] and app.js("main", "document.querySelector('main canvas')?.width > 0"))
+            # It would be seen jumping after this too.
+            time.sleep(.7)
+            return main()
+
+        def on(w, m):
+            x, y, wide, high = w["at"]
+            return m[0] <= x + wide / 2 < m[0] + m[2] and m[1] <= y + high / 2 < m[1] + m[3]
+
+        def large(w, m=None):
+            assert w["maximized"] and (not m or on(w, m) and w["at"][2] >= m[2] - 2), (w, m)
+
+        def close():
+            app.ask(do="close")
+            app.until("it is closed", lambda: "main" not in app.ask(windows=True))
+
+        def ready():
+            app.until("the overlay's page", lambda: app.js("overlay-0", "!!document.querySelector('.all')"), 60)
+
+        app = App(folder)
+        try:
+            ready()
+            large(capture(), *real[:1])
+            print("ok: the editor opens as large as the screen")
+            app.ask(do="minimize")
+            time.sleep(.5)
+            large(capture(), *real[:1])
+            print("ok: minimized, it comes back as large")
+            app.ask(do="restore")
+            app.until("it is smaller", lambda: not main()["maximized"])
+            there = real[-1] if real else (0, 0, 0, 0)
+            app.ask(move="main", to=[there[0] + 60, there[1] + 50])
+            time.sleep(.7)
+            before = main()
+            after = capture()
+            assert (after["at"], after["maximized"]) == (before["at"], False), (before, after)
+            print("ok: while it is open, a new picture moves and resizes nothing")
+            close()
+            large(capture(), *real[-1:])
+            print(f"ok: opened again, it is on the screen where it was ({len(real) or 'a Mac, not counted'} screens)")
+            app.p.stdin.close()
+            app.p.wait(10)
+            time.sleep(.5)
+            app = App(folder)
+            ready()
+            large(capture(), *real[-1:])
+            close()
+            print("ok: after a restart too")
+            # A screen that is not there any more.
+            app.p.stdin.close()
+            app.p.wait(10)
+            s = json.loads(settings.read_text())
+            assert s["screen"], s
+            settings.write_text(json.dumps({**s, "screen": [90000, 90000]}))
+            app = App(folder)
+            ready()
+            large(capture(), *real[:1])
+            print("ok: if that screen is gone, it opens on the main one")
+        finally:
+            app.p.stdin.close()
+            try:
+                app.p.wait(10)
+            except subprocess.TimeoutExpired:
+                app.p.kill()
 
 
 def film():
@@ -882,7 +1061,7 @@ def real():
 if REAL:
     real()
 else:
-    # With --video only the videos.
-    if "--video" not in sys.argv:
-        main()
-    film()
+    # With --main, --screens, --window or --video only those.
+    parts = {"--main": main, "--screens": screens, "--window": window, "--video": film}
+    for part in [f for name, f in parts.items() if name in sys.argv] or parts.values():
+        part()

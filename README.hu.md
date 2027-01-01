@@ -64,28 +64,30 @@ Az app a tálcán ül (Macen a menüsorban).
 
 | | |
 |---|---|
-| Print Screen | terület; a Ctrl+Shift+1 ugyanezt indítja (Macen csak az) |
-| Ctrl+Shift+2 | ablak |
-| Ctrl+Shift+3 | képernyő |
+| Print Screen | képernyőkép: egy ablak, a teljes képernyő vagy egy terület; a Ctrl+Shift+1 ugyanezt indítja (Macen csak az) |
 | Ctrl+Shift+4 | a legutóbbi terület újra |
-| Ctrl+Shift+5 | mindezek egy sávban |
+| Ctrl+Shift+5 | ugyanez sávval: késleltetés, videó, előző terület |
 | Ctrl+Shift+6 | a vágólapon lévő kép a szerkesztőben |
 | Ctrl+Shift+7 | videó; felvétel közben a felvétel vége |
 
-A **Beállítások → Gyorsbillentyűk** résznél mást is választhatsz, vagy kikapcsolhatod őket.
+A **Beállítások → Gyorsbillentyűk** résznél mást is választhatsz, vagy kikapcsolhatod őket. Ott külön gombot is adhatsz annak,
+hogy csak ablakot vegyen fel, vagy rögtön a teljes képernyőt; az 1.7 előtt ez a Ctrl+Shift+2 és 3 volt, és akinél megvolt, annál meg is marad.
 
 **Ha a Print Screen mást nyit meg** Windowson, akkor másik program tartja, és ezt az app ablaka is kiírja. Adj a Snagitnek, a OneDrive-nak
 vagy a Dropboxnak másik gombot, vagy kapcsold ki a Windows saját kapcsolóját: **Gépház → Kisegítő lehetőségek → Billentyűzet**. Az app
 magától átveszi a gombot.
 
+- **Egy kijelölés mindenre:** ablakra kattintva az ablak, az asztalra kattintva a teljes képernyő, húzással egy terület készül el.
+  Ami a képre kerülne, az világos. Ha az ablakok eltakarják az asztalt, az **F** a teljes képernyőt veszi fel; több képernyőnél a
+  következő kattintás mondja meg, melyiket. A videó ugyanígy indul.
 - **Kijelölés közben** a képernyő ki van merevítve. A kép elkészül, amint elengeded az egérgombot; az Esc megszakítja. Ha a
   beállításokban kikapcsolod **A kijelölés után rögtön kész** sort, a kijelölés még igazítható: a nyilak képpontonként
   mozgatják, Shifttel tízesével, Alttal a méretét állítják, az Enter pedig elkészíti.
-- **A fül** a képernyő szélén ugyanezeket kínálja, ha ráviszed az egeret, és onnan nyílik a főablak is. Bármelyik képernyő
+- **A fül** a képernyő szélén képernyőképet és videófelvételt kínál, ha ráviszed az egeret, és onnan nyílik a főablak is. Bármelyik képernyő
   bármelyik szélére húzhatod; pontosan ott marad, ahol húzás közben látod, a többi Perecix app füle pedig helyet ad neki (amelyiket csak arrébb tolta, az visszarugózik a helyére). A beállításokban elrejthető.
-- **A Perecix Notes cetlijei** kimaradnak a képekből. Ez kikapcsolható, és az **ablak** felvétellel egy cetli külön is
+- **A Perecix Notes cetlijei** kimaradnak a képekből. Ez kikapcsolható, és a **Csak ablak** gombjával egy cetli külön is
   lefényképezhető.
-- **Utána** a szerkesztő nyílik meg. A beállításokban választhatsz helyette egy kis előnézetet a sarokban (onnan másolhatod,
+- **Utána** a szerkesztő nyílik meg, teljes méretben azon a képernyőn, ahol legutóbb volt. Ha már nyitva van, a mérete és a helye nem változik. A beállításokban választhatsz helyette egy kis előnézetet a sarokban (onnan másolhatod,
   mentheted, szerkesztheted, vagy áthúzhatod egy másik programba), vagy azt, hogy a kép csak a vágólapra kerüljön.
 - **A szerkesztőben** később is minden módosítható, mentés után is. Az alsó sávból húzz egy korábbi képet a képre: ott marad,
   ahol elengeded, a négy felirat egyikén pedig a kép mellé kerül. Ha kilóg, a vászon kitágul, és ami üres marad, az átlátszó
@@ -102,7 +104,7 @@ magától átveszi a gombot.
 
 ### Videó
 
-- **Felvétel:** válassz egy területet, egy ablakot vagy egy képernyőt, aztán a sávban azt, hogy mi hallatszódjon és látszódjon:
+- **Felvétel:** kattints egy ablakra vagy az asztalra, vagy húzz körbe egy területet, aztán a sávban azt, hogy mi hallatszódjon és látszódjon:
   a mikrofon, a gép hangja, egy karika a kattintások körül, és legyen-e visszaszámlálás. Felvétel közben a sáv mutatja az időt és a mikrofon hangerejét;
   szüneteltetheted, befejezheted vagy eldobhatod. A sáv, a keret és a Perecix Notes cetlijei nincsenek rajta a videón.
 - **Ha a felvett ablak bezárul,** vagy majdnem betelt a lemez, a felvétel véget ér, és ami addig elkészült, megmarad.

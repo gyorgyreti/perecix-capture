@@ -12,7 +12,7 @@ use objc2_app_kit::NSWorkspace;
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     kCGColorSpaceSRGB, kCGWindowBounds, kCGWindowLayer, kCGWindowAlpha, kCGWindowName, kCGWindowNumber, kCGWindowOwnerName,
-    kCGWindowOwnerPID, CGBitmapContextCreate, CGColorSpace, CGContext, CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode,
+    kCGWindowOwnerPID, kCGWindowSharingState, CGBitmapContextCreate, CGColorSpace, CGContext, CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode,
     CGGetActiveDisplayList, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGMainDisplayID, CGPreflightScreenCaptureAccess,
     CGRequestScreenCaptureAccess, CGWindowListCopyWindowInfo, CGWindowListOption,
 };
@@ -68,6 +68,8 @@ struct Listed {
     pid: i32,
     /// Its layer.
     above: f64,
+    /// It asks not to be in pictures.
+    shy: bool,
     window: Window,
 }
 
@@ -76,8 +78,8 @@ fn all() -> Vec<Listed> {
         let options = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
         let Some(list) = CGWindowListCopyWindowInfo(options, 0) else { return Vec::new() };
         let list = unsafe { &*CFRetained::as_ptr(&list).as_ptr().cast::<NSArray<Info>>() };
-        let (bounds, layer, alpha, name, id, owner, pid) =
-            unsafe { (key(kCGWindowBounds), key(kCGWindowLayer), key(kCGWindowAlpha), key(kCGWindowName), key(kCGWindowNumber), key(kCGWindowOwnerName), key(kCGWindowOwnerPID)) };
+        let (bounds, layer, alpha, name, id, owner, pid, sharing) =
+            unsafe { (key(kCGWindowBounds), key(kCGWindowLayer), key(kCGWindowAlpha), key(kCGWindowName), key(kCGWindowNumber), key(kCGWindowOwnerName), key(kCGWindowOwnerPID), key(kCGWindowSharingState)) };
         let mut out = Vec::new();
         for d in list {
             let above = number(&d, layer).unwrap_or(-1.0);
@@ -89,7 +91,7 @@ fn all() -> Vec<Listed> {
             let side = |k: &str| number(b, &NSString::from_str(k)).unwrap_or(0.0);
             let r = Rect { x: side("X"), y: side("Y"), w: side("Width"), h: side("Height") };
             let window = Window { id: number(&d, id).unwrap_or(0.0) as u64, rect: r, app: text(&d, owner), title: text(&d, name) };
-            out.push(Listed { pid: number(&d, pid).unwrap_or(0.0) as i32, above, window });
+            out.push(Listed { pid: number(&d, pid).unwrap_or(0.0) as i32, above, shy: number(&d, sharing) == Some(0.0), window });
         }
         out
     })
@@ -103,14 +105,15 @@ fn listed() -> Vec<Listed> {
         let r = &l.window.rect;
         // Over the whole screen and always above the others: something to draw on or to dim with.
         let cover = l.above > 0.0 && screens.iter().any(|m| r.w >= m.rect.w && r.h >= m.rect.h);
-        r.w >= 40.0 && r.h >= 40.0 && !cover
+        // The tabs of the Perecix apps at the edge of the screen: nobody means to take one.
+        r.w >= 40.0 && r.h >= 40.0 && !cover && !(l.shy && l.above > 0.0)
     });
     out
 }
 
-pub fn windows() -> Vec<Window> {
+pub fn windows(main: Option<u64>) -> Vec<Window> {
     let own = std::process::id() as i32;
-    listed().into_iter().filter(|l| l.pid != own).map(|l| l.window).collect()
+    listed().into_iter().filter(|l| l.pid != own || Some(l.window.id) == main).map(|l| l.window).collect()
 }
 
 pub fn notes_installed() -> bool {

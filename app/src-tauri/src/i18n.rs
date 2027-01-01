@@ -26,15 +26,12 @@ impl Lang {
 }
 
 const TEXTS: &[(&str, &str, &str)] = &[
-    ("area", "Terület felvétele", "Capture an area"),
-    ("window", "Ablak felvétele", "Capture a window"),
-    ("screen", "Teljes képernyő", "Full screen"),
+    ("area", "Képernyőkép", "Screenshot"),
     ("again", "Előző terület újra", "Previous area again"),
-    ("bar", "Felvétel…", "Capture…"),
-    ("video", "Videó felvétele", "Record a video"),
+    ("bar", "Képernyőkép sávval…", "Screenshot with a bar…"),
+    ("video", "Videófelvétel", "Video recording"),
     ("video_stop", "Videófelvétel leállítása", "Stop recording the video"),
-    ("delay", "Késleltetve", "With a delay"),
-    ("seconds", "{n} másodperc múlva", "In {n} seconds"),
+    ("later", "Képernyőkép {n} másodperc múlva", "Screenshot in {n} seconds"),
     ("clipboard", "A vágólapon lévő kép megnyitása", "Open the picture on the clipboard"),
     ("library", "Könyvtár", "Library"),
     ("settings", "Beállítások", "Settings"),
