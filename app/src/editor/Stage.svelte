@@ -21,9 +21,9 @@
   import { t } from '../lib/ui.svelte';
   import Icon from '../lib/Icon.svelte';
   import { bendOf, contentToOut, corners, intersect, landing, layout, moveShape, outToContent, withShapes, type Doc, type Rect } from './doc';
-  import { cursorOf, dragHandle, handles, hits, shapeAt, straightened, type Handle } from './hit';
+  import { clickedAt, cursorOf, dragHandle, handles, hits, shapeAt, straightened, type Handle } from './hit';
   import { boxOf, render } from './render';
-  import type { Drawing, Editor } from './state.svelte';
+  import { DRAWING, type Drawing, type Editor } from './state.svelte';
   import { cornersOf, fontOf, fromBox, inkOn, isText, LINE_HEIGHT, textBox } from './text';
 
   /**
@@ -186,7 +186,8 @@
     | { kind: 'select'; p: Point }
     /** `off`: how far from the edge itself it was grabbed. */
     | { kind: 'handle'; from: Doc; id: string; h: Handle; off: Point }
-    | { kind: 'draw'; from: Doc; shape: Shape; p: Point; x: number; y: number }
+    /** `over`: what it was pressed on. A click selects that, and nothing is drawn until it is dragged. */
+    | { kind: 'draw'; from: Doc; shape: Shape; p: Point; x: number; y: number; over: string | null }
     | { kind: 'band'; p: Point };
   let drag: Drag | null = null;
 
@@ -200,6 +201,8 @@
     if (zoom !== null) pan = [x - (W - l.outW * z) / 2, y - (H - l.outH * z) / 2];
   }
 
+  /** Moved less than this it was a click. */
+  const CLICK = 5;
   /** The frame of a text keeps this far from the letters. */
   const AWAY = 7;
   /** The handles of the selected shape; the ones on the sides only where there is room for them. */
@@ -260,7 +263,7 @@
       }
       return;
     }
-    // The shape made just now can be moved without changing to another tool.
+    // The selected shape can be moved without changing to another tool.
     const free = tool === 'cursor' || tool === 'size' || tool === 'fx';
     const under = free ? shapeAt(doc, p, slack) : ed.shape && hits(ed.shape, p, slack) ? ed.shape : isText(tool) ? textAt(doc, p) : null;
     if (under) {
@@ -280,19 +283,29 @@
       if (!film) drag = { kind: 'pan', x: e.clientX, y: e.clientY };
       return;
     }
+    const over = clickedAt(doc, p, slack, tool)?.id ?? null;
     // The click that ends a text does not begin a new one.
-    if (wasWriting && isText(tool)) return;
+    if (wasWriting && isText(tool)) {
+      ed.sel = over;
+      return;
+    }
     if (tool === 'text') {
       // Beside the picture what is written would not be seen.
       const o = contentToOut(l!, p);
       p = outToContent(l!, [Math.max(0, Math.min(l!.w, o[0])), Math.max(0, Math.min(l!.h, o[1]))]);
     }
     const s = ed.make(tool as Drawing, p);
-    drag = { kind: 'draw', from: doc, shape: s, p, x: e.clientX, y: e.clientY };
+    drag = { kind: 'draw', from: doc, shape: s, p, x: e.clientX, y: e.clientY, over };
     if (s.k === 'step' || s.k === 'text') draw(e);
   }
 
   const textAt = (doc: Doc, p: Point) => [...doc.shapes].reverse().find((s) => isText(s.k) && hits(s, p, slack)) ?? null;
+
+  /** Does the pointer show that a click selects what is there? Not over what is large: there one aims to draw. */
+  const clickable = (doc: Doc, p: Point) => {
+    const s = (DRAWING as readonly string[]).includes(ed.tool) ? clickedAt(doc, p, slack, ed.tool) : null;
+    return !!s && s.k !== 'img' && s.k !== 'spot';
+  };
 
   function draw(e: PointerEvent) {
     if (drag?.kind !== 'draw') return;
@@ -314,6 +327,8 @@
       s = { ...s, x2: q[0], y2: q[1] };
     }
     drag.shape = s;
+    if (drag.over && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < CLICK) return;
+    drag.over = null;
     ed.show({ ...from, shapes: [...from.shapes, s] });
     ed.sel = s.id;
   }
@@ -325,7 +340,7 @@
       const h = handleAt(e), p = toPicture(e), free = ['cursor', 'size', 'fx'].includes(ed.tool);
       const a = ed.area, on = !!a && p[0] >= a[0] && p[1] >= a[1] && p[0] <= a[0] + a[2] && p[1] <= a[1] + a[3];
       cursor = panKey ? 'grab' : h ? cursorOf(h) : on ? 'move' : (free ? shapeAt(ed.doc, p, slack) : ed.shape && hits(ed.shape, p, slack)) ? 'move'
-        : free ? (zoom === null ? 'default' : 'grab') : ed.tool === 'text' ? 'text' : 'crosshair';
+        : free ? (zoom === null ? 'default' : 'grab') : isText(ed.tool) && textAt(ed.doc, p) ? 'move' : clickable(ed.doc, p) ? 'pointer' : ed.tool === 'text' ? 'text' : 'crosshair';
       return;
     }
     if (g.kind === 'pan') {
@@ -382,8 +397,13 @@
     }
     band = null;
     if (g.kind !== 'draw') return;
+    if (g.over) {
+      ed.sel = g.over;
+      cursor = 'move';
+      return;
+    }
     let s = g.shape;
-    const small = Math.hypot(e.clientX - g.x, e.clientY - g.y) < 5;
+    const small = Math.hypot(e.clientX - g.x, e.clientY - g.y) < CLICK;
     if (small && s.k === 'stamp') {
       const d = 22 * ed.doc.unit;
       s = { ...s, x1: g.p[0] - d, y1: g.p[1] - d, x2: g.p[0] + d, y2: g.p[1] + d };

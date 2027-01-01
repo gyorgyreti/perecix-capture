@@ -5,7 +5,7 @@ import {
   addSpace, contentToOut, crop, hasEmpty, isCropped, layout, makeFx, moveShape, newDoc, nextStep, outToContent, place, readDoc, savedSize, segments, takeOut, turn, uncrop, withShapes,
   type Doc, type Point, type Shape,
 } from '../src/editor/doc.ts';
-import { dragHandle, hits, straightened } from '../src/editor/hit.ts';
+import { clickedAt, dragHandle, hits, straightened } from '../src/editor/hit.ts';
 import { messages } from '../src/lib/messages.ts';
 import { outline } from '../src/editor/paper.ts';
 import { filtered } from '../src/editor/pdf.ts';
@@ -91,6 +91,23 @@ test('handles and hits', () => {
   const turned = dragHandle(rect, 'e', [-40, 0], false);
   assert.deepEqual([turned.x1, turned.x2], [-40, 0]);
   near(straightened('arrow', [0, 0], [100, 8]), [Math.hypot(100, 8), 0]);
+});
+
+test('a click with a drawing tool selects what is there', () => {
+  const box = (k: string, x1: number, y1: number, x2: number, y2: number): Shape => ({ id: k, k, x1, y1, x2, y2, w: 4 });
+  const d = { ...doc(), shapes: [box('img', 0, 0, 400, 400), box('rect', 100, 100, 300, 300), box('hi', 120, 120, 200, 140), box('spot', 500, 0, 700, 200)] };
+  const at = (tool: string, x: number, y: number) => clickedAt(d, [x, y], 4, tool)?.k ?? null;
+  assert.equal(at('arrow', 100, 200), 'rect');
+  assert.equal(at('arrow', 150, 130), 'hi');
+  assert.equal(at('arrow', 200, 200), 'img', 'the inside of a frame is not the frame');
+  assert.equal(at('pen', 600, 100), 'spot');
+  assert.equal(at('arrow', 900, 500), null);
+  // Numbers and texts are put on pictures and into spotlights.
+  for (const tool of ['step', 'text', 'bubble', 'stamp']) {
+    assert.equal(at(tool, 200, 200), null);
+    assert.equal(at(tool, 600, 100), null);
+    assert.equal(at(tool, 100, 200), 'rect');
+  }
 });
 
 test('an outline closes around the piece and keeps to its depth', () => {

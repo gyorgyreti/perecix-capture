@@ -93,6 +93,9 @@ Dropbox another key, or turn Windows' own switch off in **Settings → Accessibi
   the edge, everything grows to hold it, and what is empty then is transparent (shown with grey squares). **Text** can have any
   font of the computer, an outline and a shadow; its box can be stretched and turned. **Cut out** takes a band out of the middle, with a straight, torn or
   wavy edge.
+- **While a drawing tool is chosen,** a click on something already drawn selects it: it can be moved, resized, set or deleted at once, and
+  the tool stays. Dragging draws a new one, also on top of others. A number, a text or a stamp is put on a picture or into a spotlight
+  by a click as before. On a video it is the same.
 - **Select** is for a part of the picture: Ctrl+C (Cmd+C) copies it, Ctrl+X or Delete takes it out, and if you drag it, it is
   cut out and moves. With Alt a copy of it moves. Ctrl+A selects everything.
 - **An arrow** is bent by its two blue dots. Both of its ends can be an arrow, a sharp arrow, a dot, a ring or nothing.

@@ -39,6 +39,17 @@ export function shapeAt(doc: Doc, p: Point, slack: number): Shape | null {
   return drawOrder(doc).reverse().find((s) => hits(s, p, slack)) ?? null;
 }
 
+/** These put something down with a click. */
+const PLACING = ['text', 'bubble', 'step', 'stamp'];
+/**
+ * What a click with a drawing tool selects. Numbers and texts are put on pictures and into spotlights, so for the tools that
+ * place something those are only the ground.
+ */
+export function clickedAt(doc: Doc, p: Point, slack: number, tool: string): Shape | null {
+  const ground = PLACING.includes(tool) ? ['img', 'spot'] : [];
+  return shapeAt({ ...doc, shapes: doc.shapes.filter((s) => !ground.includes(s.k)) }, p, slack);
+}
+
 export type Handle = 'a' | 'b' | 'c1' | 'c2' | 'tail' | 'turn' | 'turnLow' | 'nw' | 'ne' | 'se' | 'sw' | 'n' | 'e' | 's' | 'w';
 
 /** `by`: how far outside of a text's box they are, so that they don't cover the letters. */

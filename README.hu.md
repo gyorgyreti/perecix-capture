@@ -93,6 +93,9 @@ magától átveszi a gombot.
   ahol elengeded, a négy felirat egyikén pedig a kép mellé kerül. Ha kilóg, a vászon kitágul, és ami üres marad, az átlátszó
   (szürke kockák jelzik). A **Szöveg** a gép bármelyik
   betűtípusával írható, körvonallal, árnyékkal; a doboza átméretezhető és forgatható. A **Sáv kivétele** egy sávot vesz ki a középből, egyenes, tépett vagy hullámos széllel.
+- **Rajzoló eszközzel a kezedben** egy kattintás kijelöli, amit már odarajzoltál: rögtön mozgathatod, átméretezheted, beállíthatod vagy
+  törölheted, és az eszköz is megmarad. Húzással új rajz készül, a többi fölé is. Képre vagy reflektorba a szám, a szöveg és a bélyeg
+  kattintásra ugyanúgy lekerül, mint eddig. A videókon is így működik.
 - **A Kijelölés** a kép egy részére való: a Ctrl+C (Cmd+C) másolja, a Ctrl+X vagy a Delete kiveszi, ha pedig elhúzod,
   kivágódik, és mozog. Alttal a másolata mozog. A Ctrl+A mindent kijelöl.
 - **A nyíl** a két kék pontjával hajlítható. Mindkét vége lehet nyíl, hegyes nyíl, pont, karika vagy semmi.
