@@ -72,12 +72,16 @@ mod imp {
         // With the main window open the app is in the Dock and in Cmd+Tab, otherwise only in the menu bar.
         let _ = app.set_activation_policy(if main_open { tauri::ActivationPolicy::Regular } else { tauri::ActivationPolicy::Accessory });
     }
+    pub fn snipping_key() -> bool {
+        false
+    }
 }
 
 #[cfg(windows)]
 mod imp {
     use tauri::WebviewWindow;
     use windows_sys::Win32::Graphics::Gdi::{EnumFontFamiliesExW, GetDC, ReleaseDC, DEFAULT_CHARSET, LOGFONTW, TEXTMETRICW};
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ};
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow, ShowWindow, SW_SHOWNOACTIVATE};
 
     pub type Front = isize;
@@ -130,6 +134,24 @@ mod imp {
         names
     }
     pub fn restart_policy(_app: &tauri::AppHandle, _main_open: bool) {}
+
+    /// A short value of the registry: a number is its first two words, a text is its letters.
+    fn registry(root: HKEY, key: &str, name: &str) -> Option<[u16; 16]> {
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (key, name, mut value, mut size) = (wide(key), wide(name), [0u16; 16], 32);
+        let result = unsafe { RegGetValueW(root, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD | RRF_RT_REG_SZ, std::ptr::null_mut(), value.as_mut_ptr().cast(), &mut size) };
+        (result == 0).then_some(value)
+    }
+    /// "Use the Print screen key to open screen capture" of Windows. Where it was never switched, it counts as on since Windows 11 22H2.
+    pub fn snipping_key() -> bool {
+        registry(HKEY_CURRENT_USER, r"Control Panel\Keyboard", "PrintScreenKeyForSnippingEnabled").map_or_else(
+            || {
+                let build = registry(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber");
+                build.and_then(|b| String::from_utf16_lossy(&b).trim_end_matches('\0').parse::<u32>().ok()).is_some_and(|b| b >= 22621)
+            },
+            |v| v[0] != 0,
+        )
+    }
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -156,6 +178,9 @@ mod imp {
         vec![]
     }
     pub fn restart_policy(_app: &tauri::AppHandle, _main_open: bool) {}
+    pub fn snipping_key() -> bool {
+        false
+    }
 }
 
 pub use imp::*;

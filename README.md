@@ -64,7 +64,7 @@ The app sits in the tray (on a Mac in the menu bar).
 
 | | |
 |---|---|
-| Ctrl+Shift+1 | an area |
+| Print Screen | an area; Ctrl+Shift+1 does the same (on a Mac only that) |
 | Ctrl+Shift+2 | a window |
 | Ctrl+Shift+3 | the screen |
 | Ctrl+Shift+4 | the area of last time again |
@@ -73,6 +73,9 @@ The app sits in the tray (on a Mac in the menu bar).
 | Ctrl+Shift+7 | a video; while it is being recorded, the end of it |
 
 Others can be chosen, or turned off, in **Settings → Shortcuts**.
+
+**If Print Screen opens something else** on Windows, another program holds it, and the app's window says so. Give Snagit, OneDrive or
+Dropbox another key, or turn Windows' own switch off in **Settings → Accessibility → Keyboard**. The app takes the key over by itself.
 
 - **While selecting** the screen is frozen. The picture is made when you release the mouse button; Esc cancels. If **Finish
   as soon as an area is selected** is turned off in the settings, the selection can still be adjusted: the arrow keys move it by

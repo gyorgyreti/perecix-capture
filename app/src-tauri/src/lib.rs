@@ -57,6 +57,20 @@ fn serve(app: &AppHandle, path: &str, range: Option<&str>) -> Response<Vec<u8>> 
     Response::builder().status(status).header(header::CONTENT_TYPE, "image/png").header(header::CACHE_CONTROL, "max-age=3600").body(found.unwrap_or_default()).unwrap_or_default()
 }
 
+/// Print Screen does not come here: started quietly the app has no window to say it in, so the first time it opens one.
+fn tell_once(app: &AppHandle, quiet: bool) {
+    let st = app.state::<App>();
+    let s = st.settings.lock().clone();
+    let held = s.hotkey("area") == settings::PRINT_SCREEN && st.taken.lock().iter().any(|a| a == "area");
+    if s.told || !(held || hotkeys::snipping(&s)) {
+        return;
+    }
+    if quiet {
+        windows::open_main(app, "settings", None);
+    }
+    let _ = state::change(app, |s| s.told = true);
+}
+
 pub fn run() {
     let mut context = tauri::generate_context!();
     if std::env::var_os("PERECIX_CAPTURE_DATA").is_some() {
@@ -96,6 +110,7 @@ pub fn run() {
             app.manage(updater::Pending::default());
             let _ = std::fs::remove_dir_all(files::drag_dir(&h));
             hotkeys::register(&h);
+            hotkeys::watch(&h);
             menus::build(&h)?;
             #[cfg(feature = "drive")]
             drive::start(&h);
@@ -109,6 +124,7 @@ pub fn run() {
             if !opened(&h, args) && !quiet {
                 windows::open_main(&h, if capture_screen::allowed() { "library" } else { "settings" }, None);
             }
+            tell_once(&h, quiet);
             std::thread::spawn(move || {
                 windows::prepare_overlays(&h, capture_screen::monitors().len());
                 video::recover(&h);
@@ -121,6 +137,7 @@ pub fn run() {
             commands::set_settings,
             commands::hotkey_ok,
             commands::pause_hotkeys,
+            commands::keyboard_settings,
             commands::choose_folder,
             commands::open_folder,
             commands::sample_name,

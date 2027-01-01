@@ -15,13 +15,20 @@ export async function startInfo() {
   use(await api.info());
 }
 
+/** Why Print Screen does not start a picture, though it is set: another program holds it, or Windows opens its own tool. */
+export function printScreen(): 'taken' | 'snipping' | null {
+  const { settings, taken, snipping } = app.info;
+  if (taken.some((a) => settings.hotkeys[a] === 'printscreen')) return 'taken';
+  return snipping ? 'snipping' : null;
+}
+
 export async function set(patch: Partial<AppSettings>) {
   use(await api.set(patch));
 }
 
 const SIGNS: Record<string, string> = { ctrl: '⌃', alt: '⌥', shift: '⇧', cmd: '⌘', win: '⊞' };
 const KEYS: Record<string, string> = {
-  arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→', printscreen: 'PrtSc', escape: 'Esc', enter: 'Enter', space: 'Space',
+  arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→', printscreen: 'Print Screen', escape: 'Esc', enter: 'Enter', space: 'Space',
 };
 
 /** `ctrl+shift+1` as the system writes it. */

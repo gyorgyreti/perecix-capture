@@ -7,7 +7,7 @@
   import SettingsRow from 'perecix-common/SettingsRow.svelte';
   import { onMount } from 'svelte';
   import { api, type Action, type AppSettings, type Extension } from '../lib/api';
-  import { app, set, use } from '../lib/info.svelte';
+  import { app, keyLabel, set, use } from '../lib/info.svelte';
   import type { Key } from '../lib/messages';
   import { t } from '../lib/ui.svelte';
   import Hotkey from './Hotkey.svelte';
@@ -102,7 +102,7 @@
 
   <SettingsCard title={t('shortcuts')} hint={t('shortcutsHint')}>
     {#each keys as [id, name] (id)}
-      <SettingsRow text={t(name)} hint={id === 'bar' ? t('allInOneHint') : ''} buttons>
+      <SettingsRow text={t(name)} hint={id === 'bar' ? t('allInOneHint') : id === 'area' && app.info.spare ? t('spareHint', { key: keyLabel(app.info.spare) }) : ''} buttons>
         <Hotkey label={t(name)} value={s.hotkeys[id]} taken={app.info.taken.includes(id)} change={(c) => put({ hotkeys: { ...s.hotkeys, [id]: c } })} />
       </SettingsRow>
     {/each}

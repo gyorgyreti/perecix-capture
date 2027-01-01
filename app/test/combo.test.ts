@@ -10,5 +10,6 @@ test('combinations are read by the place of the key', () => {
   assert.equal(comboOf(press('F9', 'm'), false), 'win+f9');
   assert.equal(comboOf(press('ArrowUp', 'c'), false), 'ctrl+arrowup');
   assert.equal(comboOf(press('Comma', 'c'), false), 'ctrl+,');
+  assert.equal(comboOf(press('PrintScreen'), false), 'printscreen');
   assert.equal(comboOf(press('ShiftLeft', 's'), false), null);
 });

@@ -12,7 +12,7 @@
   import { onMount } from 'svelte';
   import { api, type AppItem } from '../lib/api';
   import { appHost } from '../lib/app-host';
-  import { app, keyLabel } from '../lib/info.svelte';
+  import { app, keyLabel, printScreen } from '../lib/info.svelte';
   import Icon, { type IconName } from '../lib/Icon.svelte';
   import Logo from '../lib/Logo.svelte';
   import { clock, FPS } from '../lib/time';
@@ -23,6 +23,8 @@
   let { page, open, turn }: { page: 'library' | 'settings'; open: (id: string) => void; turn: (page: 'library' | 'settings') => void } = $props();
 
   let items = $state.raw<AppItem[]>([]), loaded = $state(false), group = $state('all'), words = $state(''), span = $state<Span>('any');
+  const print = $derived(printScreen());
+  let printLater = $state(false);
   let menu = $state(''), naming = $state(''), asking = $state(''), problem = $state(''), files = $state<HTMLInputElement>();
   let update = $state.raw<{ version: string } | null>(null), later = $state(false), installing = $state(false), percent = $state<number | null>(null), updateProblem = $state('');
 
@@ -131,6 +133,15 @@
         {/snippet}
       </MessageBar>
     {/if}
+    {#if print && !printLater}
+      <MessageBar kind="warn">{t(print === 'taken' ? 'printTaken' : 'printSnipping')}{#if app.info.spare}{' '}{t('printSpare', { key: keyLabel(app.info.spare) })}{/if}
+        {#snippet buttons()}
+          <button type="button" class="btn small" onclick={() => (printLater = true)}>{t('later')}</button>
+          {#if app.info.snipping}<button type="button" class="btn small" onclick={() => act(api.keyboardSettings)}>{t('printWindows')}</button>{/if}
+          {#if page === 'library'}<button type="button" class="btn small" onclick={() => turn('settings')}>{t('settings')}</button>{/if}
+        {/snippet}
+      </MessageBar>
+    {/if}
     {#if problem && page === 'library'}<MessageBar kind="bad">{problem}</MessageBar>{/if}
   {/snippet}
 
@@ -178,7 +189,7 @@
     {:else}
       {#if loaded}
         {#if items.length}<EmptyState text={t(group === 'film' && !items.some((i) => i.film) ? 'noVideos' : 'noMatch')} />
-        {:else}<EmptyState text={t('noPictures')} hint={t('noPicturesHint', { key: keyLabel(app.info.settings.hotkeys.area || app.info.settings.hotkeys.bar || 'ctrl+shift+1') })} />{/if}
+        {:else}<EmptyState text={t('noPictures')} hint={t('noPicturesHint', { key: keyLabel((print && app.info.spare) || app.info.settings.hotkeys.area || app.info.settings.hotkeys.bar || 'ctrl+shift+1') })} />{/if}
       {/if}
     {/each}
   {/if}

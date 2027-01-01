@@ -39,6 +39,10 @@ export interface Info {
   platform: 'macos' | 'windows' | 'linux';
   lang: 'hu' | 'en';
   taken: Action[];
+  /** Windows may open its own Snipping Tool with Print Screen. */
+  snipping: boolean;
+  /** This starts an area too. */
+  spare: string | null;
   folder: string;
   settings: AppSettings;
   allowed: boolean;
@@ -109,6 +113,7 @@ export const api = {
   info: () => invoke<Info>('get_info'),
   set: (patch: Partial<AppSettings>) => invoke<Info>('set_settings', { patch }),
   hotkeyOk: (combo: string) => invoke<boolean>('hotkey_ok', { combo }),
+  keyboardSettings: () => invoke<void>('keyboard_settings'),
   pauseHotkeys: (on: boolean) => invoke<void>('pause_hotkeys', { on }),
   chooseFolder: () => invoke<Info>('choose_folder'),
   openFolder: () => invoke<void>('open_folder'),

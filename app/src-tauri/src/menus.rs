@@ -18,6 +18,7 @@ fn label(combo: &str) -> String {
         "shift" if mac => "⇧".into(),
         "alt" if mac => "⌥".into(),
         "cmd" if mac => "⌘".into(),
+        "printscreen" => "Print Screen".into(),
         _ => p.chars().next().map(|c| c.to_uppercase().chain(p.chars().skip(1)).collect::<String>()).unwrap_or_default(),
     };
     combo.split('+').map(one).collect::<Vec<_>>().join(if mac { "" } else { "+" })

@@ -9,10 +9,15 @@ use perecix_tabs::window::Spot;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub const PRINT_SCREEN: &str = "printscreen";
+/// The key of an area until 1.5. It goes on working beside Print Screen, which another program may hold and some keyboards
+/// do not have.
+pub const SPARE: &str = "ctrl+shift+1";
+
 /// What can be started with a hotkey, with the default combination. Ctrl+Alt is avoided: on a Hungarian keyboard AltGr is
-/// the same, and it types punctuation; Cmd+Shift+3, 4 and 5 are the Mac's own.
+/// the same, and it types punctuation; Cmd+Shift+3, 4 and 5 are the Mac's own. A Mac's keyboard has no Print Screen.
 pub const ACTIONS: [(&str, &str); 7] = [
-    ("area", "ctrl+shift+1"),
+    ("area", if cfg!(windows) { PRINT_SCREEN } else { SPARE }),
     ("window", "ctrl+shift+2"),
     ("screen", "ctrl+shift+3"),
     ("again", "ctrl+shift+4"),
@@ -73,6 +78,11 @@ pub struct Settings {
     pub theme: String,
     /// Empty: turned off.
     pub hotkeys: BTreeMap<String, String>,
+    /// Which defaults the hotkeys come from: 0 is from before Print Screen.
+    #[serde(default)]
+    pub keys: u32,
+    /// The user has been shown once that Print Screen does not come here.
+    pub told: bool,
     /// Empty: "Perecix Capture" in the user's pictures.
     pub folder: String,
     /// png | jpg | webp | pdf
@@ -102,6 +112,8 @@ impl Default for Settings {
             language: "system".into(),
             theme: "system".into(),
             hotkeys: ACTIONS.iter().map(|(a, k)| (a.to_string(), k.to_string())).collect(),
+            keys: 1,
+            told: false,
             folder: String::new(),
             format: "png".into(),
             pattern: names::DEFAULT_PATTERN.into(),
@@ -134,7 +146,7 @@ impl Settings {
         let mut v = serde_json::to_value(self).map_err(|e| e.to_string())?;
         for (k, new) in patch.as_object().into_iter().flatten() {
             // The folder is chosen in the system's own dialog, the others are not the interface's business.
-            if !["folder", "number", "last"].contains(&k.as_str()) && v.get(k).is_some() {
+            if !["folder", "number", "last", "keys", "told"].contains(&k.as_str()) && v.get(k).is_some() {
                 v[k] = new.clone();
             }
         }
@@ -145,6 +157,11 @@ impl Settings {
 
     pub fn hotkey(&self, action: &str) -> &str {
         self.hotkeys.get(action).map_or("", String::as_str)
+    }
+
+    /// The combination that also starts an area, if nothing else uses it.
+    pub fn spare(&self) -> Option<&'static str> {
+        (self.hotkey("area") == PRINT_SCREEN && !self.hotkeys.values().any(|k| k == SPARE)).then_some(SPARE)
     }
 
     pub fn sanitized(mut self) -> Self {
@@ -160,6 +177,14 @@ impl Settings {
         self.hotkeys.retain(|k, _| ACTIONS.iter().any(|a| a.0 == k));
         for (action, key) in ACTIONS {
             self.hotkeys.entry(action.into()).or_insert_with(|| key.into());
+        }
+        if self.keys == 0 {
+            // Who had the old default gets the new one; what was chosen stays.
+            let free = !self.hotkeys.values().any(|k| k == PRINT_SCREEN);
+            if let Some(area) = self.hotkeys.get_mut("area").filter(|k| free && k.as_str() == SPARE) {
+                *area = ACTIONS[0].1.into();
+            }
+            self.keys = 1;
         }
         if self.pattern.trim().is_empty() {
             self.pattern = names::DEFAULT_PATTERN.into();
@@ -187,6 +212,23 @@ mod tests {
         assert_eq!(s.pattern, names::DEFAULT_PATTERN);
         assert_eq!((s.film.gif, s.film.sound, s.film.folder.as_str()), (true, true, ""));
         assert!(Settings::default().patched(&json!({ "delay": "soon" })).is_err());
+    }
+
+    #[test]
+    fn print_screen_replaces_only_the_old_default() {
+        let read = |keys: Value, n: u32| serde_json::from_value::<Settings>(json!({ "hotkeys": keys, "keys": n })).unwrap().sanitized();
+        let old: Settings = serde_json::from_value(json!({ "hotkeys": { "area": SPARE } })).unwrap();
+        let old = old.sanitized();
+        assert_eq!((old.hotkey("area"), old.keys), (ACTIONS[0].1, 1));
+        assert_eq!(old.spare(), cfg!(windows).then_some(SPARE));
+        assert_eq!(read(json!({ "area": "f9" }), 0).hotkey("area"), "f9");
+        assert_eq!(read(json!({ "area": "" }), 0).hotkey("area"), "");
+        // Print Screen already starts something else.
+        assert_eq!(read(json!({ "area": SPARE, "bar": PRINT_SCREEN }), 0).hotkey("area"), SPARE);
+        // Chosen again after the change.
+        assert_eq!(read(json!({ "area": SPARE }), 1).hotkey("area"), SPARE);
+        assert_eq!(read(json!({ "area": PRINT_SCREEN, "window": SPARE }), 1).spare(), None);
+        assert_eq!(read(json!({ "area": "f9" }), 1).spare(), None);
     }
 
     #[test]

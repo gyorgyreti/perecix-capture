@@ -49,6 +49,10 @@ pub struct Info {
     pub platform: &'static str,
     pub lang: &'static str,
     pub taken: Vec<String>,
+    /// Windows may open its own Snipping Tool with Print Screen.
+    pub snipping: bool,
+    /// Starts an area too.
+    pub spare: Option<&'static str>,
     pub folder: String,
     pub settings: Settings,
     pub allowed: bool,
@@ -144,6 +148,8 @@ pub fn info(app: &AppHandle) -> Info {
         platform: std::env::consts::OS,
         lang: st.lang().code(),
         taken,
+        snipping: crate::hotkeys::snipping(&settings),
+        spare: settings.spare(),
         folder: folder(app, &settings).to_string_lossy().into_owned(),
         settings,
         allowed: capture_screen::allowed(),

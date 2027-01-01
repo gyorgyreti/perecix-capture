@@ -33,10 +33,12 @@
     await change(combo);
     stop();
   }
+  // Windows gives a page only the release of Print Screen, never the press.
+  const keyup = (e: KeyboardEvent) => e.code === 'PrintScreen' && keydown(e);
 </script>
 
 <span class="hotkey">
-  <button type="button" class={{ on }} aria-label="{label}: {value ? keyLabel(value) : t('off')}" onclick={() => (on ? stop() : start())} onkeydown={keydown} onblur={stop}>
+  <button type="button" class={{ on }} aria-label="{label}: {value ? keyLabel(value) : t('off')}" onclick={() => (on ? stop() : start())} onkeydown={keydown} onkeyup={keyup} onblur={stop}>
     {on ? t('pressKeys') : value ? keyLabel(value) : t('off')}
   </button>
   {#if problem || (taken && value)}<span class="error" role="alert">{problem || t('taken')}</span>{/if}

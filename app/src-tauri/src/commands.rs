@@ -62,6 +62,12 @@ pub fn pause_hotkeys(app: AppHandle, on: bool) {
     hotkeys::pause(&app, on);
 }
 
+/// Where Windows lets go of Print Screen.
+#[tauri::command]
+pub fn keyboard_settings(app: AppHandle) -> Said<()> {
+    app.opener().open_url("ms-settings:easeofaccess-keyboard", None::<&str>).map_err(text)
+}
+
 #[tauri::command]
 pub async fn choose_folder(app: AppHandle, window: WebviewWindow) -> Said<Info> {
     let now = state::folder(&app, &app.state::<App>().settings.lock().clone());

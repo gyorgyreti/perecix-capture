@@ -64,7 +64,7 @@ Az app a tálcán ül (Macen a menüsorban).
 
 | | |
 |---|---|
-| Ctrl+Shift+1 | terület |
+| Print Screen | terület; a Ctrl+Shift+1 ugyanezt indítja (Macen csak az) |
 | Ctrl+Shift+2 | ablak |
 | Ctrl+Shift+3 | képernyő |
 | Ctrl+Shift+4 | a legutóbbi terület újra |
@@ -73,6 +73,10 @@ Az app a tálcán ül (Macen a menüsorban).
 | Ctrl+Shift+7 | videó; felvétel közben a felvétel vége |
 
 A **Beállítások → Gyorsbillentyűk** résznél mást is választhatsz, vagy kikapcsolhatod őket.
+
+**Ha a Print Screen mást nyit meg** Windowson, akkor másik program tartja, és ezt az app ablaka is kiírja. Adj a Snagitnek, a OneDrive-nak
+vagy a Dropboxnak másik gombot, vagy kapcsold ki a Windows saját kapcsolóját: **Gépház → Kisegítő lehetőségek → Billentyűzet**. Az app
+magától átveszi a gombot.
 
 - **Kijelölés közben** a képernyő ki van merevítve. A kép elkészül, amint elengeded az egérgombot; az Esc megszakítja. Ha a
   beállításokban kikapcsolod **A kijelölés után rögtön kész** sort, a kijelölés még igazítható: a nyilak képpontonként
